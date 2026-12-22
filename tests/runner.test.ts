@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { nextCronDate, validateCron } from "../js/cron.ts";
 import { expandGithubSpecifier } from "../js/loader.ts";
 import { loadNativeAddon } from "../js/native.ts";
 import { loadConfig, selectTasks, validateTasks } from "../js/runner.ts";
@@ -14,28 +13,6 @@ describe("native napi-rs addon", () => {
     expect(typeof addon.NativeTelegramClient.open).toBe("function");
     expect(typeof addon.listSessions).toBe("function");
     expect(typeof addon.sessionPathForPhone).toBe("function");
-  });
-});
-
-describe("cron parser", () => {
-  test("accepts 5-field and 6-field expressions", () => {
-    expect(() => validateCron("0 9 * * 1-5")).not.toThrow();
-    expect(() => validateCron("0 0 9 * * *")).not.toThrow();
-    expect(() => validateCron("*/15 * * * * *")).not.toThrow();
-  });
-
-  test("rejects invalid cron expressions", () => {
-    expect(() => validateCron("invalid_cron")).toThrow(/invalid cron/);
-    expect(() => validateCron("60 * * * * *")).toThrow(/out of range/);
-  });
-
-  test("computes next UTC occurrence accurately", () => {
-    const from = new Date("2026-06-15T08:59:50Z");
-    const next = nextCronDate("0 0 9 * * *", from);
-    expect(next.toISOString()).toBe("2026-06-15T09:00:00.000Z");
-
-    const nextFiveField = nextCronDate("30 10 * * *", from);
-    expect(nextFiveField.toISOString()).toBe("2026-06-15T10:30:00.000Z");
   });
 });
 
@@ -62,7 +39,6 @@ describe("task validation and loader", () => {
           name: "daily",
           chat_id: 123456,
           chat_name: "@bot",
-          cron: "0 0 9 * * *",
           delay: 15,
           run() {},
         },
@@ -90,10 +66,6 @@ describe("task validation and loader", () => {
         "dup.ts",
       ),
     ).toThrow(/duplicate task name/);
-
-    expect(() =>
-      validateTasks([{ name: "c", chat_id: "1", cron: "bad", run() {} }], "cron.ts"),
-    ).toThrow(/invalid cron/);
 
     expect(() => validateTasks([{ name: "c", run() {} }], "nochat.ts")).toThrow(/chat_id/);
   });

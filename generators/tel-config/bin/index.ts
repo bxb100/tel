@@ -19,7 +19,6 @@ const templateOptions = {
   command: { type: "string" },
   buttonKey: { type: "string" },
   "button-key": { type: "string" },
-  cron: { type: "string" },
   delay: { type: "string" },
   filename: { type: "string" },
 } as const;

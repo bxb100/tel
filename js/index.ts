@@ -53,7 +53,6 @@ export interface TelTask {
   chatId?: string | number;
   chat_name?: string;
   chatName?: string;
-  cron?: string;
   delay?: number;
   run(tg: TelegramChat, host: HostContext): Promise<void> | void;
 }

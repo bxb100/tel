@@ -1,7 +1,6 @@
 import { existsSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
-import { nextCronDate, validateCron } from "./cron.ts";
 import { createHost, sleep } from "./host.ts";
 import type { TelTask } from "./index.ts";
 import { importConfigModule } from "./loader.ts";
@@ -11,7 +10,6 @@ export interface ValidatedTask {
   name: string;
   chatId?: string;
   chatName?: string;
-  cron?: string;
   delay?: number;
   run: TelTask["run"];
 }
@@ -71,15 +69,6 @@ export function validateTasks(exported: unknown, sourceName: string): ValidatedT
       throw new Error(`task \`${name}\` must specify \`chat_id\` or \`chat_name\``);
     }
 
-    const cron = parseOptionalString(obj.cron, "cron");
-    if (cron) {
-      try {
-        validateCron(cron);
-      } catch (err) {
-        throw new Error(`task \`${name}\`: ${err instanceof Error ? err.message : String(err)}`);
-      }
-    }
-
     let delay: number | undefined;
     if (obj.delay !== undefined && obj.delay !== null) {
       if (typeof obj.delay !== "number" || !Number.isInteger(obj.delay) || obj.delay < 0) {
@@ -96,7 +85,6 @@ export function validateTasks(exported: unknown, sourceName: string): ValidatedT
       name,
       chatId,
       chatName,
-      cron,
       delay,
       run: obj.run.bind(item) as TelTask["run"],
     });
@@ -185,16 +173,6 @@ function verifyStoredSession(session: SessionRecord): string {
   return session.sessionPath;
 }
 
-async function waitForCron(task: ValidatedTask): Promise<void> {
-  if (!task.cron) return;
-  const next = nextCronDate(task.cron);
-  const waitMs = next.getTime() - Date.now();
-  if (waitMs > 0) {
-    console.info(`Waiting until ${next.toISOString()} for cron trigger...`);
-    await sleep(waitMs);
-  }
-}
-
 async function applyStartDelay(task: ValidatedTask): Promise<void> {
   if (!task.delay || task.delay <= 0) return;
   const seconds = Math.floor(Math.random() * task.delay) + 1;
@@ -220,7 +198,6 @@ export async function runConfig(configPath: string, options: RunOptions = {}): P
     for (const task of tasks) {
       try {
         const tg = await client.resolveChat(task.chatId ?? null, task.chatName ?? null);
-        await waitForCron(task);
         await applyStartDelay(task);
         await task.run(tg, host);
         console.info("✔️ Done!");

@@ -13,7 +13,6 @@ export interface TelConfigTemplateOptions {
   chatName?: string;
   command: string;
   buttonKey: string;
-  cron?: string;
   delay?: number;
   filename: string;
 }
@@ -25,7 +24,6 @@ const generatorMetaSchema = z.object({
   chatName: z.string().optional(),
   command: z.string().optional(),
   buttonKey: z.string().optional(),
-  cron: z.string().optional(),
   delay: z.number().int().min(0).optional(),
   filename: z.string().optional(),
 });
@@ -58,9 +56,6 @@ function renderTaskHeader(options: TelConfigTemplateOptions): string[] {
   }
   if (chatName || !chatId) {
     lines.push(`    chat_name: ${quote(chatName || "@example_bot")},`);
-  }
-  if (options.cron?.trim()) {
-    lines.push(`    cron: ${quote(options.cron.trim())},`);
   }
   if (options.delay !== undefined) {
     lines.push(`    delay: ${options.delay},`);
@@ -253,7 +248,6 @@ export default createTemplate({
       .string()
       .default("签到")
       .describe("Inline button prefix to click (used by basic, browserless, webview-api)"),
-    cron: z.string().optional().describe("Optional 5-field or 6-field UTC cron expression"),
     delay: z.coerce
       .number()
       .int()
@@ -272,7 +266,6 @@ export default createTemplate({
       chatName: meta?.chatName,
       command: meta?.command,
       buttonKey: meta?.buttonKey,
-      cron: meta?.cron,
       delay: meta?.delay,
       filename: meta?.filename,
     };
@@ -287,7 +280,6 @@ export default createTemplate({
       ...(options.chatName ? { chatName: options.chatName } : {}),
       command: options.command,
       buttonKey: options.buttonKey,
-      ...(options.cron ? { cron: options.cron } : {}),
       ...(options.delay !== undefined ? { delay: options.delay } : {}),
       filename,
     };

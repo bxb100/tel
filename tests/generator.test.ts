@@ -20,7 +20,6 @@ describe("tel-config Vite+ generator template", () => {
         chatName: "@example_bot",
         command: "/checkin",
         buttonKey: "签到",
-        cron: "0 0 9 * * *",
         delay: 15,
         filename: "tasks.ts",
       });
@@ -37,7 +36,6 @@ describe("tel-config Vite+ generator template", () => {
         expect(tasks[0]!.name).toBe(`task_${preset.replace("-", "_")}`);
         expect(tasks[0]!.chatId).toBe("123456789");
         expect(tasks[0]!.chatName).toBe("@example_bot");
-        expect(tasks[0]!.cron).toBe("0 0 9 * * *");
         expect(tasks[0]!.delay).toBe(15);
       } finally {
         rmSync(tmpFile, { force: true });

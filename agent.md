@@ -1,7 +1,7 @@
 This is a Telegram MTProto API CLI built on a **Bun runtime + Rust `napi-rs` host** architecture:
 
 - **Rust native addon (`native/tel.node`)**: owns Telegram MTProto ([grammers](https://codeberg.org/Lonami/grammers)) and SQLite session storage (`rusqlite`).
-- **Bun TypeScript runtime (`js/`)**: owns CLI commands, single-file `tasks.ts` / `tasks.js` execution, virtual/remote module resolution (`Bun.build`), cron scheduling, and non-Telegram plugins (`tel/browserless`, `tel/jev`, `tel/llm`, `tel/webview`).
+- **Bun TypeScript runtime (`js/`)**: owns CLI commands, single-file `tasks.ts` / `tasks.js` execution, virtual/remote module resolution (`Bun.build`), and non-Telegram plugins (`tel/browserless`, `tel/jev`, `tel/llm`, `tel/webview`).
 
 app_id: `9911045`
 api_hash: `45ae393448c97ddbd6c74d02b31ea024`
@@ -20,7 +20,7 @@ Run via `./tel` (in release tarball) or `bun run js/cli.ts`:
 
 ### Config
 
-- `tel config --validate [tasks.ts]` (`-v`): Load and validate a TS/JS configuration file (syntax, imports, exported task objects, `cron` expressions, and `run(tg, host)` functions) without connecting to Telegram. Defaults to `tasks.ts`.
+- `tel config --validate [tasks.ts]` (`-v`): Load and validate a TS/JS configuration file (syntax, imports, exported task objects, and `run(tg, host)` functions) without connecting to Telegram. Defaults to `tasks.ts`.
 
 ### Run
 
@@ -42,7 +42,6 @@ export default defineTasks([
     name: "web_checkin",
     chat_id: "123456789", // optional if chat_name is set
     chat_name: "@some_bot", // fallback to resolveUsername when missing from dialogs
-    cron: "0 0 9 * * *", // optional 5-field or 6-field UTC cron trigger
     delay: 30, // optional random startup delay in seconds (1..=delay)
     async run(tg, host) {
       await tg.sendText("/checkin");
@@ -113,7 +112,7 @@ vp create tel-config --no-interactive -- \
 
 Feature-focused examples live in `doc/examples/`:
 
-- `doc/examples/basic.ts`: `sendText`, `sendDice`, `click`, `cron`, `delay`
+- `doc/examples/basic.ts`: `sendText`, `sendDice`, `click`, `delay`
 - `doc/examples/browserless.ts`: Inline WebView / MiniApp + Browserless session reuse (`reconnect`) & `queryId` keep-alive
 - `doc/examples/webview-api.ts`: Direct WebApp backend API auth via `#tgWebAppData` (`createWebAppClient`)
 - `doc/examples/jev.ts`: System One / JEV smart inline button selection (`jevClick`)
