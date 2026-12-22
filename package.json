@@ -11,7 +11,8 @@
     "./host": "./js/host.ts",
     "./browserless": "./js/plugins/browserless.ts",
     "./jev": "./js/plugins/jev.ts",
-    "./llm": "./js/plugins/llm.ts"
+    "./llm": "./js/plugins/llm.ts",
+    "./webview": "./js/plugins/webview.ts"
   },
   "scripts": {
     "build:native": "cargo build --release --locked && bun run js/copy-native.ts release",

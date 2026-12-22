@@ -11,6 +11,7 @@ const BUILTIN_MODULES: Record<string, string> = {
   "tel/browserless": resolve(JS_ROOT, "plugins", "browserless.ts"),
   "tel/jev": resolve(JS_ROOT, "plugins", "jev.ts"),
   "tel/llm": resolve(JS_ROOT, "plugins", "llm.ts"),
+  "tel/webview": resolve(JS_ROOT, "plugins", "webview.ts"),
 };
 
 const REMOTE_NAMESPACE = "tel-remote";

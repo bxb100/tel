@@ -1,4 +1,5 @@
 pub mod click;
+pub mod webview;
 
 use std::env;
 use std::path::{Path, PathBuf};

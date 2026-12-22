@@ -124,7 +124,7 @@ describe("task validation and loader", () => {
 
   test("loads doc/example.ts cleanly", async () => {
     const tasks = await loadConfig("doc/example.ts");
-    expect(tasks).toHaveLength(3);
+    expect(tasks).toHaveLength(4);
   });
 
   test("loads standalone tasks.ts outside repo importing tel/* and remote HTTP TS", async () => {

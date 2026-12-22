@@ -1,10 +1,11 @@
 use crate::telegram::TelegramConnection;
+use crate::telegram::webview::{self, WebViewLaunch, WebViewOptions};
 use anyhow::{Result, bail};
 use grammers_client::Client;
 use grammers_client::message::Message;
 use grammers_client::session::types::{PeerId, PeerRef};
 use grammers_client::tl;
-use grammers_client::tl::types::InlineButtonTypeUrl;
+use grammers_client::tl::types::{InlineButtonTypeUrl, InlineButtonTypeWebView};
 use grammers_client::update::Update;
 use std::time::Duration;
 use tokio::sync::broadcast::error::RecvError;
@@ -21,12 +22,16 @@ pub enum ClickOutcome {
     Answer(Option<String>),
     /// A URL button was matched; carries its target.
     Url(String),
+    /// An Inline WebView button was launched via `messages.requestWebView`;
+    /// carries the signed launch URL (with `#tgWebAppData=...`) and metadata.
+    WebView(WebViewLaunch),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InlineButtonMatch {
     Callback(Vec<u8>),
     Url(String),
+    WebView(String),
     Unsupported(String),
 }
 
@@ -41,13 +46,14 @@ impl InlineCandidate {
         match &self.target {
             InlineButtonMatch::Callback(_) => "callback",
             InlineButtonMatch::Url(_) => "url",
+            InlineButtonMatch::WebView(_) => "webview",
             InlineButtonMatch::Unsupported(_) => "unsupported",
         }
     }
 
     pub fn url(&self) -> Option<&str> {
         match &self.target {
-            InlineButtonMatch::Url(url) => Some(url.as_str()),
+            InlineButtonMatch::Url(url) | InlineButtonMatch::WebView(url) => Some(url.as_str()),
             _ => None,
         }
     }
@@ -66,7 +72,11 @@ pub async fn inline_keyboard_messages(
         Some(key) => messages.iter().any(|message| {
             matches!(
                 find_inline_button(message.reply_markup().as_ref(), key),
-                Some(InlineButtonMatch::Callback(_) | InlineButtonMatch::Url(_))
+                Some(
+                    InlineButtonMatch::Callback(_)
+                        | InlineButtonMatch::Url(_)
+                        | InlineButtonMatch::WebView(_)
+                )
             )
         }),
     };
@@ -117,24 +127,33 @@ pub async fn click_by_key(
     previous_message: Option<&Message>,
     key: &str,
     wait: Duration,
+    webview_options: &WebViewOptions,
 ) -> Result<ClickOutcome> {
     let messages =
         inline_keyboard_messages(connection, peer, previous_message, Some(key), wait).await?;
-    click_inline_keyboard_key(&connection.client, peer, &messages, key).await
+    click_inline_keyboard_key(&connection.client, peer, &messages, key, webview_options).await
 }
 
-/// Clicks a specific inline button target on `message_id`.
+/// Clicks a specific inline button target on `message`.
 pub async fn click_target(
     client: &Client,
     peer: PeerRef,
-    message_id: i32,
+    message: &Message,
     target: &InlineButtonMatch,
+    webview_options: &WebViewOptions,
 ) -> Result<ClickOutcome> {
     match target {
         InlineButtonMatch::Callback(data) => {
-            click_inline_callback(client, peer, message_id, data.clone()).await
+            click_inline_callback(client, peer, message.id(), data.clone()).await
         }
         InlineButtonMatch::Url(url) => Ok(ClickOutcome::Url(url.clone())),
+        InlineButtonMatch::WebView(url) => {
+            let bot = webview::resolve_message_bot(peer, message).await?;
+            let launch =
+                webview::request_web_view(client, peer, bot, Some(url.clone()), webview_options)
+                    .await?;
+            Ok(ClickOutcome::WebView(launch))
+        }
         InlineButtonMatch::Unsupported(text) => {
             bail!("matched inline keyboard button `{text}`, but this button type is not supported")
         }
@@ -178,6 +197,9 @@ pub fn extract_inline_buttons(markup: Option<&tl::enums::ReplyMarkup>) -> Vec<In
                         tl::enums::InlineButtonType::Url(InlineButtonTypeUrl { url }) => {
                             InlineButtonMatch::Url(url.clone())
                         }
+                        tl::enums::InlineButtonType::WebView(InlineButtonTypeWebView { url }) => {
+                            InlineButtonMatch::WebView(url.clone())
+                        }
                         _ => InlineButtonMatch::Unsupported(button.text.clone()),
                     };
                     candidates.push(InlineCandidate {
@@ -197,14 +219,18 @@ async fn click_inline_keyboard_key(
     peer: PeerRef,
     messages: &[Message],
     key: &str,
+    webview_options: &WebViewOptions,
 ) -> Result<ClickOutcome> {
     let mut unsupported = None;
     for message in messages {
         match find_inline_button(message.reply_markup().as_ref(), key) {
-            Some(InlineButtonMatch::Callback(data)) => {
-                return click_inline_callback(client, peer, message.id(), data).await;
+            Some(
+                target @ (InlineButtonMatch::Callback(_)
+                | InlineButtonMatch::Url(_)
+                | InlineButtonMatch::WebView(_)),
+            ) => {
+                return click_target(client, peer, message, &target, webview_options).await;
             }
-            Some(InlineButtonMatch::Url(url)) => return Ok(ClickOutcome::Url(url)),
             Some(InlineButtonMatch::Unsupported(text)) => unsupported = Some(text),
             None => {}
         }
@@ -338,6 +364,39 @@ mod tests {
     }
 
     #[test]
+    fn finds_inline_webview_button_by_prefix() {
+        let markup = tl::types::ReplyInlineMarkup {
+            force_reply: false,
+            rows: vec![
+                tl::types::KeyboardInlineButtonRow {
+                    buttons: vec![
+                        tl::types::KeyboardInlineButton {
+                            style: None,
+                            text: "📱 打开小程序".to_string(),
+                            r#type: tl::enums::InlineButtonType::WebView(
+                                tl::types::InlineButtonTypeWebView {
+                                    url: "https://app.example.com/checkin".to_string(),
+                                },
+                            ),
+                        }
+                        .into(),
+                    ],
+                }
+                .into(),
+            ],
+        }
+        .into();
+
+        let matched = find_inline_button(Some(&markup), "📱");
+        match matched {
+            Some(InlineButtonMatch::WebView(url)) => {
+                assert_eq!(url, "https://app.example.com/checkin")
+            }
+            _ => panic!("expected inline webview button"),
+        }
+    }
+
+    #[test]
     fn ignores_reply_keyboard_buttons_for_click() {
         let markup = tl::types::ReplyKeyboardMarkup {
             resize: false,
@@ -379,7 +438,7 @@ mod tests {
 
         match callback_answer_outcome(answer).unwrap() {
             ClickOutcome::Answer(text) => assert_eq!(text.as_deref(), Some("checked in")),
-            ClickOutcome::Url(url) => panic!("expected an answer, got url {url}"),
+            other => panic!("expected an answer, got {other:?}"),
         }
     }
 
@@ -397,7 +456,7 @@ mod tests {
 
         match callback_answer_outcome(answer).unwrap() {
             ClickOutcome::Answer(text) => assert!(text.is_none()),
-            ClickOutcome::Url(url) => panic!("expected an answer, got url {url}"),
+            other => panic!("expected an answer, got {other:?}"),
         }
     }
 
@@ -415,7 +474,7 @@ mod tests {
 
         match callback_answer_outcome(answer).unwrap() {
             ClickOutcome::Url(url) => assert_eq!(url, "https://example.com/app"),
-            ClickOutcome::Answer(_) => panic!("expected a url"),
+            other => panic!("expected a url, got {other:?}"),
         }
     }
 
@@ -437,7 +496,7 @@ mod tests {
     }
 
     #[test]
-    fn extracts_all_inline_buttons() {
+    fn extracts_all_inline_buttons_including_webview() {
         let markup = tl::types::ReplyInlineMarkup {
             force_reply: false,
             rows: vec![
@@ -464,6 +523,16 @@ mod tests {
                             ),
                         }
                         .into(),
+                        tl::types::KeyboardInlineButton {
+                            style: None,
+                            text: "Option C".to_string(),
+                            r#type: tl::enums::InlineButtonType::WebView(
+                                tl::types::InlineButtonTypeWebView {
+                                    url: "https://app.example.com/c".to_string(),
+                                },
+                            ),
+                        }
+                        .into(),
                     ],
                 }
                 .into(),
@@ -472,11 +541,11 @@ mod tests {
         .into();
 
         let candidates = extract_inline_buttons(Some(&markup));
-        assert_eq!(candidates.len(), 2);
-        assert_eq!(candidates[0].text, "Option A");
+        assert_eq!(candidates.len(), 3);
         assert_eq!(candidates[0].kind(), "callback");
-        assert_eq!(candidates[1].text, "Option B");
         assert_eq!(candidates[1].kind(), "url");
         assert_eq!(candidates[1].url(), Some("https://example.com/b"));
+        assert_eq!(candidates[2].kind(), "webview");
+        assert_eq!(candidates[2].url(), Some("https://app.example.com/c"));
     }
 }

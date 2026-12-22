@@ -1,5 +1,4 @@
 mod db;
-mod miniapp;
 mod session_store;
 mod telegram;
 
@@ -20,6 +19,7 @@ use crate::db::{Db, SessionData};
 use crate::telegram::click::{
     self, ClickOutcome, DEFAULT_CLICK_WAIT, InlineCandidate, extract_inline_buttons,
 };
+use crate::telegram::webview::{self, WebViewLaunch, WebViewOptions};
 use crate::telegram::{DICE_EMOTICONS, TelegramConnection};
 
 fn to_napi_err(err: impl std::fmt::Display) -> Error {
@@ -56,9 +56,115 @@ pub struct SentDice {
 }
 
 #[napi(object)]
+#[derive(Default)]
+pub struct JsWebViewOptions {
+    pub platform: Option<String>,
+    pub start_param: Option<String>,
+    pub theme_params: Option<String>,
+    pub compact: Option<bool>,
+    pub fullscreen: Option<bool>,
+    pub write_allowed: Option<bool>,
+    pub from_bot_menu: Option<bool>,
+    pub silent: Option<bool>,
+}
+
+impl From<Option<JsWebViewOptions>> for WebViewOptions {
+    fn from(opts: Option<JsWebViewOptions>) -> Self {
+        let Some(opts) = opts else {
+            return Self::default();
+        };
+        Self {
+            platform: opts.platform,
+            start_param: opts.start_param,
+            theme_params: opts.theme_params,
+            compact: opts.compact.unwrap_or(false),
+            fullscreen: opts.fullscreen.unwrap_or(false),
+            write_allowed: opts.write_allowed.unwrap_or(false),
+            from_bot_menu: opts.from_bot_menu.unwrap_or(false),
+            silent: opts.silent.unwrap_or(false),
+        }
+    }
+}
+
+#[napi(object)]
+pub struct RequestWebViewOptions {
+    pub bot: Option<String>,
+    pub platform: Option<String>,
+    pub start_param: Option<String>,
+    pub theme_params: Option<String>,
+    pub compact: Option<bool>,
+    pub fullscreen: Option<bool>,
+    pub from_bot_menu: Option<bool>,
+    pub silent: Option<bool>,
+}
+
+impl RequestWebViewOptions {
+    fn into_webview_options(self) -> (Option<String>, WebViewOptions) {
+        let bot = self.bot;
+        let opts = WebViewOptions {
+            platform: self.platform,
+            start_param: self.start_param,
+            theme_params: self.theme_params,
+            compact: self.compact.unwrap_or(false),
+            fullscreen: self.fullscreen.unwrap_or(false),
+            write_allowed: false,
+            from_bot_menu: self.from_bot_menu.unwrap_or(false),
+            silent: self.silent.unwrap_or(false),
+        };
+        (bot, opts)
+    }
+}
+
+#[napi(object)]
+pub struct ProlongWebViewOptions {
+    pub bot: Option<String>,
+    pub silent: Option<bool>,
+}
+
+#[napi(object)]
+pub struct WebViewBotOptions {
+    pub bot: Option<String>,
+}
+
+#[napi(object)]
+pub struct WebViewResult {
+    pub url: String,
+    pub query_id: Option<String>,
+    pub fullsize: bool,
+    pub fullscreen: bool,
+    pub same_origin: bool,
+}
+
+impl From<WebViewLaunch> for WebViewResult {
+    fn from(launch: WebViewLaunch) -> Self {
+        Self {
+            url: launch.url,
+            query_id: launch.query_id.map(|id| id.to_string()),
+            fullsize: launch.fullsize,
+            fullscreen: launch.fullscreen,
+            same_origin: launch.same_origin,
+        }
+    }
+}
+
+#[napi(object)]
+pub struct ClickOptions {
+    pub timeout_ms: Option<u32>,
+    pub web_view: Option<JsWebViewOptions>,
+}
+
+#[napi(object)]
+pub struct ClickButtonOptions {
+    pub web_view: Option<JsWebViewOptions>,
+}
+
+#[napi(object)]
 pub struct ClickResult {
     pub kind: String,
     pub value: String,
+    pub query_id: Option<String>,
+    pub fullsize: Option<bool>,
+    pub fullscreen: Option<bool>,
 }
 
 impl From<ClickOutcome> for ClickResult {
@@ -67,10 +173,23 @@ impl From<ClickOutcome> for ClickResult {
             ClickOutcome::Answer(answer) => Self {
                 kind: "answer".to_string(),
                 value: answer.unwrap_or_default(),
+                query_id: None,
+                fullsize: None,
+                fullscreen: None,
             },
             ClickOutcome::Url(url) => Self {
                 kind: "url".to_string(),
                 value: url,
+                query_id: None,
+                fullsize: None,
+                fullscreen: None,
+            },
+            ClickOutcome::WebView(launch) => Self {
+                kind: "webview".to_string(),
+                value: launch.url,
+                query_id: launch.query_id.map(|id| id.to_string()),
+                fullsize: Some(launch.fullsize),
+                fullscreen: Some(launch.fullscreen),
             },
         }
     }
@@ -164,8 +283,26 @@ impl NativeTelegramClient {
     }
 
     #[napi]
-    pub async fn resolve_mini_app(&self, url: String) -> Result<String> {
-        miniapp::resolve_url_if_miniapp(&self.connection.client, &url)
+    pub async fn open_mini_app(
+        &self,
+        url: String,
+        options: Option<JsWebViewOptions>,
+    ) -> Result<WebViewResult> {
+        let opts: WebViewOptions = options.into();
+        webview::open_miniapp(&self.connection.client, &url, &opts)
+            .await
+            .map(Into::into)
+            .map_err(to_napi_err)
+    }
+
+    #[napi]
+    pub async fn resolve_mini_app(
+        &self,
+        url: String,
+        options: Option<JsWebViewOptions>,
+    ) -> Result<String> {
+        let opts: WebViewOptions = options.into();
+        webview::resolve_url_if_miniapp(&self.connection.client, &url, &opts)
             .await
             .map_err(to_napi_err)
     }
@@ -240,10 +377,15 @@ impl NativeTelegramClient {
     }
 }
 
+struct CachedKeyboard {
+    message: Message,
+    candidates: Vec<InlineCandidate>,
+}
+
 #[derive(Default)]
 struct ChatState {
     last_message: Option<Message>,
-    inline_keyboards: HashMap<i32, Vec<InlineCandidate>>,
+    inline_keyboards: HashMap<i32, CachedKeyboard>,
 }
 
 #[napi]
@@ -296,18 +438,28 @@ impl NativeChat {
     }
 
     #[napi]
-    pub async fn click(&self, key: String, timeout_ms: Option<u32>) -> Result<ClickResult> {
+    pub async fn click(&self, key: String, options: Option<ClickOptions>) -> Result<ClickResult> {
         if key.trim().is_empty() {
             return Err(Error::from_reason("click(key) requires a non-empty key"));
         }
+        let (timeout_ms, webview_opts) = match options {
+            Some(opts) => (opts.timeout_ms, WebViewOptions::from(opts.web_view)),
+            None => (None, WebViewOptions::default()),
+        };
         let wait = timeout_ms
             .map(|ms| Duration::from_millis(u64::from(ms)))
             .unwrap_or(DEFAULT_CLICK_WAIT);
         let previous = self.state.lock().await.last_message.clone();
-        let outcome =
-            click::click_by_key(&self.connection, self.peer, previous.as_ref(), &key, wait)
-                .await
-                .map_err(to_napi_err)?;
+        let outcome = click::click_by_key(
+            &self.connection,
+            self.peer,
+            previous.as_ref(),
+            &key,
+            wait,
+            &webview_opts,
+        )
+        .await
+        .map_err(to_napi_err)?;
         Ok(outcome.into())
     }
 
@@ -337,7 +489,7 @@ impl NativeChat {
         .await
         .map_err(to_napi_err)?;
 
-        let message = &messages[0];
+        let message = messages[0].clone();
         let candidates = extract_inline_buttons(message.reply_markup().as_ref());
         let message_id = message.id();
         let text = message.text().to_string();
@@ -353,11 +505,13 @@ impl NativeChat {
             })
             .collect();
 
-        self.state
-            .lock()
-            .await
-            .inline_keyboards
-            .insert(message_id, candidates);
+        self.state.lock().await.inline_keyboards.insert(
+            message_id,
+            CachedKeyboard {
+                message,
+                candidates,
+            },
+        );
 
         Ok(InlineKeyboardInfo {
             message_id,
@@ -367,34 +521,150 @@ impl NativeChat {
     }
 
     #[napi]
-    pub async fn click_button(&self, message_id: i32, index: u32) -> Result<ClickResult> {
-        let target = {
+    pub async fn click_button(
+        &self,
+        message_id: i32,
+        index: u32,
+        options: Option<ClickButtonOptions>,
+    ) -> Result<ClickResult> {
+        let (message, target) = {
             let guard = self.state.lock().await;
-            let candidates = guard.inline_keyboards.get(&message_id).ok_or_else(|| {
+            let cached = guard.inline_keyboards.get(&message_id).ok_or_else(|| {
                 Error::from_reason(format!(
                     "unknown inline keyboard messageId `{message_id}`; call waitInlineKeyboard() first"
                 ))
             })?;
-            let candidate = candidates.get(index as usize).ok_or_else(|| {
+            let candidate = cached.candidates.get(index as usize).ok_or_else(|| {
                 Error::from_reason(format!(
                     "button index {index} out of range for messageId `{message_id}` (len={})",
-                    candidates.len()
+                    cached.candidates.len()
                 ))
             })?;
-            candidate.target.clone()
+            (cached.message.clone(), candidate.target.clone())
         };
 
-        let outcome = click::click_target(&self.connection.client, self.peer, message_id, &target)
-            .await
-            .map_err(to_napi_err)?;
+        let webview_opts: WebViewOptions = options.and_then(|o| o.web_view).into();
+        let outcome = click::click_target(
+            &self.connection.client,
+            self.peer,
+            &message,
+            &target,
+            &webview_opts,
+        )
+        .await
+        .map_err(to_napi_err)?;
         Ok(outcome.into())
     }
 
     #[napi]
-    pub async fn resolve_mini_app(&self, url: String) -> Result<String> {
-        miniapp::resolve_url_if_miniapp(&self.connection.client, &url)
+    pub async fn request_web_view(
+        &self,
+        url: Option<String>,
+        options: Option<RequestWebViewOptions>,
+    ) -> Result<WebViewResult> {
+        let (bot_username, opts) = match options {
+            Some(o) => o.into_webview_options(),
+            None => (None, WebViewOptions::default()),
+        };
+        let bot =
+            webview::resolve_chat_bot(&self.connection.client, self.peer, bot_username.as_deref())
+                .await
+                .map_err(to_napi_err)?;
+
+        webview::request_web_view(&self.connection.client, self.peer, bot, url, &opts)
+            .await
+            .map(Into::into)
+            .map_err(to_napi_err)
+    }
+
+    #[napi]
+    pub async fn open_mini_app(
+        &self,
+        url: String,
+        options: Option<JsWebViewOptions>,
+    ) -> Result<WebViewResult> {
+        let opts: WebViewOptions = options.into();
+        webview::open_miniapp(&self.connection.client, &url, &opts)
+            .await
+            .map(Into::into)
+            .map_err(to_napi_err)
+    }
+
+    #[napi]
+    pub async fn resolve_mini_app(
+        &self,
+        url: String,
+        options: Option<JsWebViewOptions>,
+    ) -> Result<String> {
+        let opts: WebViewOptions = options.into();
+        webview::resolve_url_if_miniapp(&self.connection.client, &url, &opts)
             .await
             .map_err(to_napi_err)
+    }
+
+    #[napi]
+    pub async fn prolong_web_view(
+        &self,
+        query_id: String,
+        options: Option<ProlongWebViewOptions>,
+    ) -> Result<bool> {
+        let parsed_id = query_id
+            .trim()
+            .parse::<i64>()
+            .map_err(|err| Error::from_reason(format!("invalid queryId `{query_id}`: {err}")))?;
+        let (bot_username, silent) = match options {
+            Some(o) => (o.bot, o.silent.unwrap_or(false)),
+            None => (None, false),
+        };
+        let bot =
+            webview::resolve_chat_bot(&self.connection.client, self.peer, bot_username.as_deref())
+                .await
+                .map_err(to_napi_err)?;
+
+        webview::prolong_web_view(&self.connection.client, self.peer, bot, parsed_id, silent)
+            .await
+            .map_err(to_napi_err)
+    }
+
+    #[napi]
+    pub async fn send_web_view_data(
+        &self,
+        button_text: String,
+        data: String,
+        options: Option<WebViewBotOptions>,
+    ) -> Result<()> {
+        let bot_username = options.and_then(|o| o.bot);
+        let bot =
+            webview::resolve_chat_bot(&self.connection.client, self.peer, bot_username.as_deref())
+                .await
+                .map_err(to_napi_err)?;
+
+        webview::send_web_view_data(&self.connection.client, bot, button_text, data)
+            .await
+            .map_err(to_napi_err)
+    }
+
+    #[napi]
+    pub async fn invoke_web_view_custom_method(
+        &self,
+        custom_method: String,
+        params_json: String,
+        options: Option<WebViewBotOptions>,
+    ) -> Result<String> {
+        let bot_username = options.and_then(|o| o.bot);
+        let bot =
+            webview::resolve_chat_bot(&self.connection.client, self.peer, bot_username.as_deref())
+                .await
+                .map_err(to_napi_err)?;
+
+        webview::invoke_web_view_custom_method(
+            &self.connection.client,
+            bot,
+            custom_method,
+            params_json,
+        )
+        .await
+        .map_err(to_napi_err)
     }
 }
 
