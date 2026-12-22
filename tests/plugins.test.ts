@@ -1,21 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { appendToken, browserless } from "../js/plugins/browserless.ts";
-import { jevClick, resolveJsonPath } from "../js/plugins/jev.ts";
-import { llmAction } from "../js/plugins/llm.ts";
+import { appendToken, browserless } from "tel";
+import { jevClick, resolveJsonPath } from "tel/jev.ts";
+import { llmAction } from "tel/llm.ts";
 import {
   createWebAppClient,
   openWebAppInBrowserless,
   parseWebAppUrl,
   WEBVIEW_BRIDGE_INIT_SCRIPT,
   withWebViewKeepAlive,
-} from "../js/plugins/webview.ts";
+} from "tel";
 
 describe("tel/browserless plugin", () => {
   test("appends token without clobbering existing query params", () => {
-    const built = appendToken(
-      "https://production-sfo.browserless.io/stealth/bql?humanlike=true",
-      "tok &1",
-    );
+    const built = appendToken("https://production-sfo.browserless.io/stealth/bql?humanlike=true", "tok &1");
     const parsed = new URL(built);
     expect(parsed.searchParams.get("humanlike")).toBe("true");
     expect(parsed.searchParams.get("token")).toBe("tok &1");
@@ -87,15 +84,9 @@ describe("tel/jev plugin", () => {
     const payload = {
       result: { answers: [{ choice: "Option A" }] },
     };
-    expect(resolveJsonPath(payload, "/result/answers/0/choice")).toBe(
-      "Option A",
-    );
-    expect(resolveJsonPath(payload, "result.answers[0].choice")).toBe(
-      "Option A",
-    );
-    expect(resolveJsonPath(payload, "$.result.answers[0].choice")).toBe(
-      "Option A",
-    );
+    expect(resolveJsonPath(payload, "/result/answers/0/choice")).toBe("Option A");
+    expect(resolveJsonPath(payload, "result.answers[0].choice")).toBe("Option A");
+    expect(resolveJsonPath(payload, "$.result.answers[0].choice")).toBe("Option A");
   });
 
   test("selects and clicks matching inline keyboard button", async () => {
@@ -240,9 +231,7 @@ describe("tel/webview plugin", () => {
     expect(parsed.platform).toBe("android");
     expect(parsed.themeParams).toEqual({ bg_color: "#ffffff" });
 
-    expect(() =>
-      parseWebAppUrl({ kind: "answer", value: "ok" }),
-    ).toThrow(/expected a WebView or URL result/);
+    expect(() => parseWebAppUrl({ kind: "answer", value: "ok" })).toThrow(/expected a WebView or URL result/);
   });
 
   test("Mode 1: createWebAppClient sends authenticated API requests directly", async () => {
@@ -262,10 +251,10 @@ describe("tel/webview plugin", () => {
       const api = createWebAppClient(signed);
       expect(api.user?.id).toBe(123456);
 
-      const res = await api.json<{ checkedIn: boolean; points: number }>(
-        "/api/checkin",
-        { method: "POST", body: JSON.stringify({ daily: true }) },
-      );
+      const res = await api.json<{ checkedIn: boolean; points: number }>("/api/checkin", {
+        method: "POST",
+        body: JSON.stringify({ daily: true }),
+      });
       expect(res).toEqual({ checkedIn: true, points: 50 });
       expect(seenPath).toBe("/api/checkin");
       expect(seenAuth).toBe(`tma ${sampleInitData}`);

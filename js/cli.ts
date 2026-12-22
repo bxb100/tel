@@ -1,11 +1,6 @@
 #!/usr/bin/env bun
 import { parseArgs } from "node:util";
-import {
-  loadConfig,
-  loginCommand,
-  logoutCommand,
-  runConfig,
-} from "./runner.ts";
+import { loadConfig, loginCommand, logoutCommand, runConfig } from "./runner.ts";
 
 const HELP = `tel - A Telegram MTProto API CLI (Bun runtime + Rust napi-rs host)
 
@@ -54,16 +49,12 @@ async function main(): Promise<void> {
       }
 
       if (!values.validate) {
-        throw new Error(
-          "no action specified; use --validate to validate the configuration file",
-        );
+        throw new Error("no action specified; use --validate to validate the configuration file");
       }
 
       const configPath = positionals[0] ?? "tasks.ts";
       const tasks = await loadConfig(configPath);
-      console.info(
-        `Configuration \`${configPath}\` is valid (${tasks.length} task(s)).`,
-      );
+      console.info(`Configuration \`${configPath}\` is valid (${tasks.length} task(s)).`);
       return;
     }
 
@@ -81,9 +72,7 @@ async function main(): Promise<void> {
       });
 
       if (values.help) {
-        console.log(
-          "Usage: tel run [--config tasks.ts] [--user <id>] [--session-path <path>] [--task <name>]",
-        );
+        console.log("Usage: tel run [--config tasks.ts] [--user <id>] [--session-path <path>] [--task <name>]");
         return;
       }
 

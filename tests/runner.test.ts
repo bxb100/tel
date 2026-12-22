@@ -44,9 +44,7 @@ describe("github specifier expansion", () => {
     expect(expandGithubSpecifier("github:bxb100/tel-plugins/jev.ts")).toBe(
       "https://raw.githubusercontent.com/bxb100/tel-plugins/main/jev.ts",
     );
-    expect(
-      expandGithubSpecifier("github:bxb100/tel-plugins/dir/bql.ts@v1.2.0"),
-    ).toBe(
+    expect(expandGithubSpecifier("github:bxb100/tel-plugins/dir/bql.ts@v1.2.0")).toBe(
       "https://raw.githubusercontent.com/bxb100/tel-plugins/v1.2.0/dir/bql.ts",
     );
   });
@@ -75,18 +73,13 @@ describe("task validation and loader", () => {
     expect(list[0]!.chatId).toBe("123456");
     expect(list[0]!.delay).toBe(15);
 
-    const single = validateTasks(
-      { name: "solo", chatName: "@solo", run() {} },
-      "single.ts",
-    );
+    const single = validateTasks({ name: "solo", chatName: "@solo", run() {} }, "single.ts");
     expect(single).toHaveLength(1);
     expect(single[0]!.chatName).toBe("@solo");
   });
 
   test("rejects invalid task configs", () => {
-    expect(() =>
-      validateTasks([{ name: "a", chat_id: "1" }], "bad.ts"),
-    ).toThrow(/run\(tg, host\)/);
+    expect(() => validateTasks([{ name: "a", chat_id: "1" }], "bad.ts")).toThrow(/run\(tg, host\)/);
 
     expect(() =>
       validateTasks(
@@ -98,16 +91,11 @@ describe("task validation and loader", () => {
       ),
     ).toThrow(/duplicate task name/);
 
-    expect(() =>
-      validateTasks(
-        [{ name: "c", chat_id: "1", cron: "bad", run() {} }],
-        "cron.ts",
-      ),
-    ).toThrow(/invalid cron/);
-
-    expect(() => validateTasks([{ name: "c", run() {} }], "nochat.ts")).toThrow(
-      /chat_id/,
+    expect(() => validateTasks([{ name: "c", chat_id: "1", cron: "bad", run() {} }], "cron.ts")).toThrow(
+      /invalid cron/,
     );
+
+    expect(() => validateTasks([{ name: "c", run() {} }], "nochat.ts")).toThrow(/chat_id/);
   });
 
   test("filters tasks by name", () => {
@@ -126,13 +114,7 @@ describe("task validation and loader", () => {
     const files = readdirSync("doc/examples")
       .filter((f) => f.endsWith(".ts"))
       .sort();
-    expect(files).toEqual([
-      "basic.ts",
-      "browserless.ts",
-      "jev.ts",
-      "llm.ts",
-      "webview-api.ts",
-    ]);
+    expect(files).toEqual(["basic.ts", "browserless.ts", "jev.ts", "llm.ts", "webview-api.ts"]);
 
     for (const file of files) {
       const tasks = await loadConfig(`doc/examples/${file}`);
@@ -144,17 +126,13 @@ describe("task validation and loader", () => {
     const server = Bun.serve({
       port: 0,
       fetch() {
-        return new Response(
-          `export function formatCode(code: string): string { return "CODE:" + code; }`,
-          { headers: { "Content-Type": "application/typescript" } },
-        );
+        return new Response(`export function formatCode(code: string): string { return "CODE:" + code; }`, {
+          headers: { "Content-Type": "application/typescript" },
+        });
       },
     });
 
-    const externalFile = join(
-      tmpdir(),
-      `tel-standalone-${Date.now()}-${Math.random().toString(16).slice(2)}.ts`,
-    );
+    const externalFile = join(tmpdir(), `tel-standalone-${Date.now()}-${Math.random().toString(16).slice(2)}.ts`);
     writeFileSync(
       externalFile,
       `

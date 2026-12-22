@@ -96,13 +96,7 @@ function parseField(
   return { values, wildcard };
 }
 
-function parseAtom(
-  raw: string,
-  min: number,
-  max: number,
-  names?: Record<string, number>,
-  allowSeven = false,
-): number {
+function parseAtom(raw: string, min: number, max: number, names?: Record<string, number>, allowSeven = false): number {
   if (names && raw in names) {
     return names[raw]!;
   }
@@ -120,9 +114,7 @@ function parseAtom(
 export function parseCron(expression: string): CronSchedule {
   const fields = expression.trim().split(/\s+/);
   if (fields.length !== 5 && fields.length !== 6) {
-    throw new Error(
-      `invalid cron expression \`${expression}\`: expected 5 or 6 fields, got ${fields.length}`,
-    );
+    throw new Error(`invalid cron expression \`${expression}\`: expected 5 or 6 fields, got ${fields.length}`);
   }
 
   const [secRaw, minRaw, hourRaw, domRaw, monRaw, dowRaw] =
@@ -156,10 +148,7 @@ export function validateCron(expression: string): void {
 /**
  * Computes the next UTC Date strictly after `from` matching `expression`.
  */
-export function nextCronDate(
-  expression: string,
-  from: Date = new Date(),
-): Date {
+export function nextCronDate(expression: string, from: Date = new Date()): Date {
   const schedule = parseCron(expression);
   const next = new Date(from.getTime());
   next.setUTCMilliseconds(0);

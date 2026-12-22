@@ -38,29 +38,29 @@ import { defineTasks } from "tel";
 import { createWebAppClient, openWebAppInBrowserless } from "tel/webview";
 
 export default defineTasks([
-  {
-    name: "web_checkin",
-    chat_id: "123456789",        // optional if chat_name is set
-    chat_name: "@some_bot",      // fallback to resolveUsername when missing from dialogs
-    cron: "0 0 9 * * *",         // optional 5-field or 6-field UTC cron trigger
-    delay: 30,                   // optional random startup delay in seconds (1..=delay)
-    async run(tg, host) {
-      await tg.sendText("/checkin");
-      const btn = await tg.click("签到");
+    {
+        name: "web_checkin",
+        chat_id: "123456789", // optional if chat_name is set
+        chat_name: "@some_bot", // fallback to resolveUsername when missing from dialogs
+        cron: "0 0 9 * * *", // optional 5-field or 6-field UTC cron trigger
+        delay: 30, // optional random startup delay in seconds (1..=delay)
+        async run(tg, host) {
+            await tg.sendText("/checkin");
+            const btn = await tg.click("签到");
 
-      // Mode 1: Direct backend API auth using `#tgWebAppData` (no browser)
-      const api = createWebAppClient(btn);
-      await api.json("/api/checkin", { method: "POST" });
+            // Mode 1: Direct backend API auth using `#tgWebAppData` (no browser)
+            const api = createWebAppClient(btn);
+            await api.json("/api/checkin", { method: "POST" });
 
-      // Mode 2: Dynamic webpage via Browserless (auto MiniApp resolve + queryId keep-alive)
-      await openWebAppInBrowserless(btn, {
-        tg,
-        token: host.env("BROWSERLESS_TOKEN"),
-        operationName: "Go",
-        query: "mutation Go($url: String!) { goto(url: $url) { status } }",
-      });
+            // Mode 2: Dynamic webpage via Browserless (auto MiniApp resolve + queryId keep-alive)
+            await openWebAppInBrowserless(btn, {
+                tg,
+                token: host.env("BROWSERLESS_TOKEN"),
+                operationName: "Go",
+                query: "mutation Go($url: String!) { goto(url: $url) { status } }",
+            });
+        },
     },
-  },
 ]);
 ```
 

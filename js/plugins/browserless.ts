@@ -1,8 +1,7 @@
 import { env } from "../host.ts";
 import type { TelegramChat } from "../native.ts";
 
-const DEFAULT_URL =
-  "https://production-sfo.browserless.io/stealth/bql?humanlike=true";
+const DEFAULT_URL = "https://production-sfo.browserless.io/stealth/bql?humanlike=true";
 const DEFAULT_TIMEOUT_MS = 180_000;
 
 export interface BrowserlessOptions {
@@ -30,18 +29,14 @@ export function appendToken(baseUrl: string, token: string): string {
   return url.toString();
 }
 
-export async function browserless<T = Record<string, unknown>>(
-  options: BrowserlessOptions,
-): Promise<T> {
+export async function browserless<T = Record<string, unknown>>(options: BrowserlessOptions): Promise<T> {
   if (!options || typeof options !== "object") {
     throw new Error("browserless(options) requires an options object");
   }
 
   const token = options.token ?? env("BROWSERLESS_TOKEN");
   if (!token || !token.trim()) {
-    throw new Error(
-      "browserless token is required (pass options.token or set BROWSERLESS_TOKEN)",
-    );
+    throw new Error("browserless token is required (pass options.token or set BROWSERLESS_TOKEN)");
   }
 
   const query = options.query;
@@ -82,9 +77,7 @@ export async function browserless<T = Record<string, unknown>>(
   console.debug(`browserless response: ${payload}`);
 
   if (!response.ok) {
-    throw new Error(
-      `browserless bql returned ${response.status}: ${payload}`,
-    );
+    throw new Error(`browserless bql returned ${response.status}: ${payload}`);
   }
 
   let json: { data?: T; errors?: unknown };
@@ -95,9 +88,7 @@ export async function browserless<T = Record<string, unknown>>(
   }
 
   if (json.errors) {
-    throw new Error(
-      `browserless bql returned errors: ${JSON.stringify(json.errors, null, 2)}`,
-    );
+    throw new Error(`browserless bql returned errors: ${JSON.stringify(json.errors, null, 2)}`);
   }
 
   return json.data as T;

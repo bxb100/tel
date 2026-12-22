@@ -102,39 +102,18 @@ export interface TelegramChat {
   sendDice(emoticon?: string): Promise<SentDice>;
   click(key: string, options?: ClickOptions): Promise<ClickResult>;
   waitInlineKeyboard(options?: WaitKeyboardOptions): Promise<InlineKeyboardInfo>;
-  clickButton(
-    messageId: number,
-    index: number,
-    options?: ClickButtonOptions,
-  ): Promise<ClickResult>;
-  requestWebView(
-    url?: string | null,
-    options?: RequestWebViewOptions,
-  ): Promise<WebViewResult>;
+  clickButton(messageId: number, index: number, options?: ClickButtonOptions): Promise<ClickResult>;
+  requestWebView(url?: string | null, options?: RequestWebViewOptions): Promise<WebViewResult>;
   openMiniApp(url: string, options?: WebViewOptions): Promise<WebViewResult>;
   resolveMiniApp(url: string, options?: WebViewOptions): Promise<string>;
-  prolongWebView(
-    queryId: string,
-    options?: ProlongWebViewOptions,
-  ): Promise<boolean>;
-  sendWebViewData(
-    buttonText: string,
-    data: string,
-    options?: WebViewBotOptions,
-  ): Promise<void>;
-  invokeWebViewCustomMethod(
-    customMethod: string,
-    paramsJson: string,
-    options?: WebViewBotOptions,
-  ): Promise<string>;
+  prolongWebView(queryId: string, options?: ProlongWebViewOptions): Promise<boolean>;
+  sendWebViewData(buttonText: string, data: string, options?: WebViewBotOptions): Promise<void>;
+  invokeWebViewCustomMethod(customMethod: string, paramsJson: string, options?: WebViewBotOptions): Promise<string>;
 }
 
 export interface NativeTelegramClient {
   isAuthorized(): Promise<boolean>;
-  resolveChat(
-    chatId?: string | null,
-    chatName?: string | null,
-  ): Promise<TelegramChat>;
+  resolveChat(chatId?: string | null, chatName?: string | null): Promise<TelegramChat>;
   openMiniApp(url: string, options?: WebViewOptions): Promise<WebViewResult>;
   resolveMiniApp(url: string, options?: WebViewOptions): Promise<string>;
   requestLoginCode(phone: string): Promise<NativeLoginToken>;
@@ -166,11 +145,7 @@ export function resolveNativeAddonPath(): string {
 
   const root = resolve(import.meta.dir, "..");
   const libName =
-    process.platform === "darwin"
-      ? "libtel.dylib"
-      : process.platform === "win32"
-        ? "tel.dll"
-        : "libtel.so";
+    process.platform === "darwin" ? "libtel.dylib" : process.platform === "win32" ? "tel.dll" : "libtel.so";
 
   const candidates = [
     resolve(root, "native", "tel.node"),

@@ -24,21 +24,13 @@ export interface RunOptions {
 
 export function validateTasks(exported: unknown, sourceName: string): ValidatedTask[] {
   if (exported == null) {
-    throw new Error(
-      `config \`${sourceName}\` must have a default export (a task object or array of tasks)`,
-    );
+    throw new Error(`config \`${sourceName}\` must have a default export (a task object or array of tasks)`);
   }
 
-  const rawList = Array.isArray(exported)
-    ? exported
-    : typeof exported === "object"
-      ? [exported]
-      : null;
+  const rawList = Array.isArray(exported) ? exported : typeof exported === "object" ? [exported] : null;
 
   if (!rawList) {
-    throw new Error(
-      `config \`${sourceName}\` default export must be a task object or an array of tasks`,
-    );
+    throw new Error(`config \`${sourceName}\` default export must be a task object or an array of tasks`);
   }
 
   if (rawList.length === 0) {
@@ -65,15 +57,10 @@ export function validateTasks(exported: unknown, sourceName: string): ValidatedT
     seenNames.add(name);
 
     const chatId = parseOptionalId(obj.chat_id ?? obj.chatId, "chat_id");
-    const chatName = parseOptionalString(
-      obj.chat_name ?? obj.chatName,
-      "chat_name",
-    );
+    const chatName = parseOptionalString(obj.chat_name ?? obj.chatName, "chat_name");
 
     if (!chatId && !chatName) {
-      throw new Error(
-        `task \`${name}\` must specify \`chat_id\` or \`chat_name\``,
-      );
+      throw new Error(`task \`${name}\` must specify \`chat_id\` or \`chat_name\``);
     }
 
     const cron = parseOptionalString(obj.cron, "cron");
@@ -81,30 +68,20 @@ export function validateTasks(exported: unknown, sourceName: string): ValidatedT
       try {
         validateCron(cron);
       } catch (err) {
-        throw new Error(
-          `task \`${name}\`: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        throw new Error(`task \`${name}\`: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
 
     let delay: number | undefined;
     if (obj.delay !== undefined && obj.delay !== null) {
-      if (
-        typeof obj.delay !== "number" ||
-        !Number.isInteger(obj.delay) ||
-        obj.delay < 0
-      ) {
-        throw new Error(
-          `task \`${name}\`: \`delay\` must be a non-negative integer`,
-        );
+      if (typeof obj.delay !== "number" || !Number.isInteger(obj.delay) || obj.delay < 0) {
+        throw new Error(`task \`${name}\`: \`delay\` must be a non-negative integer`);
       }
       delay = obj.delay;
     }
 
     if (typeof obj.run !== "function") {
-      throw new Error(
-        `task \`${name}\` must define a \`run(tg, host)\` function`,
-      );
+      throw new Error(`task \`${name}\` must define a \`run(tg, host)\` function`);
     }
 
     tasks.push({
@@ -120,10 +97,7 @@ export function validateTasks(exported: unknown, sourceName: string): ValidatedT
   return tasks;
 }
 
-function parseOptionalString(
-  val: unknown,
-  field: string,
-): string | undefined {
+function parseOptionalString(val: unknown, field: string): string | undefined {
   if (val === undefined || val === null) return undefined;
   if (typeof val !== "string") {
     throw new Error(`field \`${field}\` must be a string`);
@@ -154,10 +128,7 @@ export async function loadConfig(configPath: string): Promise<ValidatedTask[]> {
   return validateTasks(mod.default, configPath);
 }
 
-export function selectTasks(
-  tasks: ValidatedTask[],
-  taskFilter?: string,
-): ValidatedTask[] {
+export function selectTasks(tasks: ValidatedTask[], taskFilter?: string): ValidatedTask[] {
   if (!taskFilter) return tasks;
   const filtered = tasks.filter((t) => t.name === taskFilter);
   if (filtered.length === 0) {
@@ -166,16 +137,11 @@ export function selectTasks(
   return filtered;
 }
 
-export function resolveSessionPath(
-  user?: number,
-  sessionPath?: string,
-): string {
+export function resolveSessionPath(user?: number, sessionPath?: string): string {
   const direct = Bun.env.SESSION_PATH || sessionPath;
   if (direct) {
     if (!existsSync(direct)) {
-      throw new Error(
-        "--session-path must point to an existing grammers SQLite session file",
-      );
+      throw new Error("--session-path must point to an existing grammers SQLite session file");
     }
     return direct;
   }
@@ -204,9 +170,7 @@ function verifyStoredSession(session: SessionRecord): string {
     throw new Error(`stored session for user ${session.userId} has no session path`);
   }
   if (!existsSync(session.sessionPath)) {
-    throw new Error(
-      `stored session file is missing for user ${session.userId}: ${session.sessionPath}`,
-    );
+    throw new Error(`stored session file is missing for user ${session.userId}: ${session.sessionPath}`);
   }
   return session.sessionPath;
 }
@@ -228,10 +192,7 @@ async function applyStartDelay(task: ValidatedTask): Promise<void> {
   await sleep(seconds * 1000);
 }
 
-export async function runConfig(
-  configPath: string,
-  options: RunOptions = {},
-): Promise<void> {
+export async function runConfig(configPath: string, options: RunOptions = {}): Promise<void> {
   const allTasks = await loadConfig(configPath);
   const tasks = selectTasks(allTasks, options.taskFilter);
   const sessionPath = resolveSessionPath(options.user, options.sessionPath);
@@ -248,19 +209,13 @@ export async function runConfig(
 
     for (const task of tasks) {
       try {
-        const tg = await client.resolveChat(
-          task.chatId ?? null,
-          task.chatName ?? null,
-        );
+        const tg = await client.resolveChat(task.chatId ?? null, task.chatName ?? null);
         await waitForCron(task);
         await applyStartDelay(task);
         await task.run(tg, host);
         console.info("✔️ Done!");
       } catch (err) {
-        console.error(
-          `task ${task.name} failed:`,
-          err instanceof Error ? err.message : err,
-        );
+        console.error(`task ${task.name} failed:`, err instanceof Error ? err.message : err);
       }
     }
   } finally {

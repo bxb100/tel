@@ -47,58 +47,36 @@ export function resolveJsonPath(obj: unknown, path: string): string {
   let cur: unknown = obj;
   for (const seg of segments) {
     if (cur == null || typeof cur !== "object" || !(seg in cur)) {
-      throw new Error(
-        `choice JSON path \`${path}\` did not resolve at \`${seg}\``,
-      );
+      throw new Error(`choice JSON path \`${path}\` did not resolve at \`${seg}\``);
     }
     cur = (cur as Record<string | number, unknown>)[seg];
   }
 
   if (typeof cur === "string") return cur;
   if (typeof cur === "number") return String(cur);
-  throw new Error(
-    `choice JSON path \`${path}\` resolved to a non-scalar value`,
-  );
+  throw new Error(`choice JSON path \`${path}\` resolved to a non-scalar value`);
 }
 
 export async function jevClick(
   tg: Pick<TelegramChat, "waitInlineKeyboard" | "clickButton">,
   options: JevClickOptions = {},
 ): Promise<JevClickResult> {
-  const apiKey =
-    options.apiKey ??
-    options.api_key ??
-    env("TYPESAFE_API_KEY") ??
-    env("JEV_API_KEY");
+  const apiKey = options.apiKey ?? options.api_key ?? env("TYPESAFE_API_KEY") ?? env("JEV_API_KEY");
   if (!apiKey) {
     throw new Error("TYPESAFE_API_KEY or JEV_API_KEY is required for jevClick");
   }
 
   const baseUrl =
-    options.baseUrl ??
-    options.base_url ??
-    env("TYPESAFE_BASE_URL") ??
-    env("JEV_BASE_URL") ??
-    DEFAULT_BASE_URL;
-  const model =
-    options.model ??
-    env("TYPESAFE_MODEL") ??
-    env("JEV_MODEL") ??
-    DEFAULT_MODEL;
+    options.baseUrl ?? options.base_url ?? env("TYPESAFE_BASE_URL") ?? env("JEV_BASE_URL") ?? DEFAULT_BASE_URL;
+  const model = options.model ?? env("TYPESAFE_MODEL") ?? env("JEV_MODEL") ?? DEFAULT_MODEL;
   const choicePath = options.choice ?? DEFAULT_CHOICE_PATH;
-  const instructions =
-    options.instructions ??
-    options.key ??
-    "Select the appropriate button to click";
+  const instructions = options.instructions ?? options.key ?? "Select the appropriate button to click";
 
   const keyboard = await tg.waitInlineKeyboard({
     timeoutMs: options.timeoutMs,
   });
 
-  const state =
-    keyboard.text && keyboard.text.trim().length > 0
-      ? keyboard.text
-      : instructions;
+  const state = keyboard.text && keyboard.text.trim().length > 0 ? keyboard.text : instructions;
 
   const criteria: Record<string, string> = {};
   for (const btn of keyboard.buttons) {
@@ -117,9 +95,7 @@ export async function jevClick(
     },
   };
 
-  console.debug(
-    `requesting System One API: base_url=${baseUrl} model=${model}`,
-  );
+  console.debug(`requesting System One API: base_url=${baseUrl} model=${model}`);
 
   const response = await fetch(baseUrl, {
     method: "POST",
@@ -131,9 +107,7 @@ export async function jevClick(
   });
 
   const payload = await response.text();
-  console.debug(
-    `System One API response: status=${response.status} payload=${payload}`,
-  );
+  console.debug(`System One API response: status=${response.status} payload=${payload}`);
 
   let json: unknown;
   try {
@@ -145,22 +119,14 @@ export async function jevClick(
   const choice = resolveJsonPath(json, choicePath);
   const matched =
     keyboard.buttons.find((b) => b.text === choice) ??
-    keyboard.buttons.find(
-      (b) => b.text.startsWith(choice) || choice.startsWith(b.text),
-    ) ??
-    keyboard.buttons.find(
-      (b) => b.text.includes(choice) || choice.includes(b.text),
-    );
+    keyboard.buttons.find((b) => b.text.startsWith(choice) || choice.startsWith(b.text)) ??
+    keyboard.buttons.find((b) => b.text.includes(choice) || choice.includes(b.text));
 
   if (!matched) {
-    throw new Error(
-      `System One chose \`${choice}\`, but no matching button was found`,
-    );
+    throw new Error(`System One chose \`${choice}\`, but no matching button was found`);
   }
 
-  console.info(
-    `System One selected choice \`${choice}\`, clicking button \`${matched.text}\``,
-  );
+  console.info(`System One selected choice \`${choice}\`, clicking button \`${matched.text}\``);
 
   const outcome = await tg.clickButton(keyboard.messageId, matched.index);
   return { ...outcome, choice, buttonText: matched.text };

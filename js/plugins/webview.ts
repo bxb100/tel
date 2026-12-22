@@ -1,8 +1,4 @@
-import type {
-  ClickResult,
-  TelegramChat,
-  WebViewResult,
-} from "../native.ts";
+import type { ClickResult, TelegramChat, WebViewResult } from "../native.ts";
 import { browserless, type BrowserlessOptions } from "./browserless.ts";
 
 export type WebViewSource = string | ClickResult | WebViewResult;
@@ -47,9 +43,7 @@ export interface WebAppClientOptions {
   /** Prefix placed before `initData` (defaults to `"tma"`, pass `""` for raw initData). */
   authScheme?: string;
   /** Extra default headers (or a factory receiving the parsed WebApp metadata). */
-  headers?:
-    | Record<string, string>
-    | ((parsed: ParsedWebAppUrl) => Record<string, string>);
+  headers?: Record<string, string> | ((parsed: ParsedWebAppUrl) => Record<string, string>);
   /** Default request timeout in milliseconds. */
   timeoutMs?: number;
 }
@@ -77,8 +71,7 @@ export interface WebViewKeepAliveOptions {
   silent?: boolean;
 }
 
-export interface WebAppBrowserlessOptions
-  extends Omit<BrowserlessOptions, "tg"> {
+export interface WebAppBrowserlessOptions extends Omit<BrowserlessOptions, "tg"> {
   /** Optional `tg` chat handle for MiniApp resolution and `prolongWebView` keep-alive. */
   tg?: Pick<TelegramChat, "resolveMiniApp" | "prolongWebView">;
   /** Variable name to bind the WebApp URL to (defaults to `"url"`). */
@@ -111,9 +104,7 @@ export function extractWebViewSource(source: WebViewSource): {
     return { url: source.url, queryId: source.queryId };
   }
   if (source.kind !== "webview" && source.kind !== "url") {
-    throw new Error(
-      `expected a WebView or URL result, got click kind \`${source.kind}\``,
-    );
+    throw new Error(`expected a WebView or URL result, got click kind \`${source.kind}\``);
   }
   return { url: source.value, queryId: source.queryId };
 }
@@ -126,19 +117,12 @@ export function parseWebAppUrl(source: WebViewSource): ParsedWebAppUrl {
   const { url, queryId: explicitQueryId } = extractWebViewSource(source);
   const parsedUrl = new URL(url);
 
-  const hashRaw = parsedUrl.hash.startsWith("#")
-    ? parsedUrl.hash.slice(1)
-    : parsedUrl.hash;
+  const hashRaw = parsedUrl.hash.startsWith("#") ? parsedUrl.hash.slice(1) : parsedUrl.hash;
   const hashParams = new URLSearchParams(hashRaw);
 
-  const initData =
-    hashParams.get("tgWebAppData") ??
-    parsedUrl.searchParams.get("tgWebAppData") ??
-    "";
+  const initData = hashParams.get("tgWebAppData") ?? parsedUrl.searchParams.get("tgWebAppData") ?? "";
   if (!initData) {
-    throw new Error(
-      `URL does not contain \`tgWebAppData\` (initData): ${parsedUrl.origin}${parsedUrl.pathname}`,
-    );
+    throw new Error(`URL does not contain \`tgWebAppData\` (initData): ${parsedUrl.origin}${parsedUrl.pathname}`);
   }
 
   const params: Record<string, string> = {};
@@ -186,27 +170,19 @@ export function parseWebAppUrl(source: WebViewSource): ParsedWebAppUrl {
  * Mode 1 (Direct API): Creates a lightweight HTTP client bound to the WebApp's
  * origin and signed `tgWebAppData` (`initData`), avoiding headless browser overhead.
  */
-export function createWebAppClient(
-  source: WebViewSource,
-  options: WebAppClientOptions = {},
-): WebAppClient {
+export function createWebAppClient(source: WebViewSource, options: WebAppClientOptions = {}): WebAppClient {
   const parsed = parseWebAppUrl(source);
   const baseUrl = options.baseUrl ?? parsed.origin;
   const authHeader = options.authHeader ?? "Authorization";
   const authScheme = options.authScheme ?? "tma";
   const defaultTimeoutMs = options.timeoutMs;
 
-  const extraHeaders =
-    typeof options.headers === "function"
-      ? options.headers(parsed)
-      : (options.headers ?? {});
+  const extraHeaders = typeof options.headers === "function" ? options.headers(parsed) : (options.headers ?? {});
 
   const buildHeaders = (initHeaders?: HeadersInit): Headers => {
     const headers = new Headers();
     if (authHeader) {
-      const authValue = authScheme
-        ? `${authScheme} ${parsed.initData}`
-        : parsed.initData;
+      const authValue = authScheme ? `${authScheme} ${parsed.initData}` : parsed.initData;
       headers.set(authHeader, authValue);
     }
     for (const [k, v] of Object.entries(extraHeaders)) {
@@ -220,18 +196,12 @@ export function createWebAppClient(
     return headers;
   };
 
-  const webAppFetch = async (
-    pathOrUrl: string,
-    init: WebAppFetchInit = {},
-  ): Promise<Response> => {
+  const webAppFetch = async (pathOrUrl: string, init: WebAppFetchInit = {}): Promise<Response> => {
     const targetUrl = new URL(pathOrUrl, baseUrl).toString();
     const { timeoutMs, headers: initHeaders, signal, ...rest } = init;
     const effectiveTimeout = timeoutMs ?? defaultTimeoutMs;
     const effectiveSignal =
-      signal ??
-      (effectiveTimeout !== undefined
-        ? AbortSignal.timeout(effectiveTimeout)
-        : undefined);
+      signal ?? (effectiveTimeout !== undefined ? AbortSignal.timeout(effectiveTimeout) : undefined);
 
     return await fetch(targetUrl, {
       ...rest,
@@ -240,10 +210,7 @@ export function createWebAppClient(
     });
   };
 
-  const webAppJson = async <T = unknown>(
-    pathOrUrl: string,
-    init: WebAppFetchInit = {},
-  ): Promise<T> => {
+  const webAppJson = async <T = unknown>(pathOrUrl: string, init: WebAppFetchInit = {}): Promise<T> => {
     const headers = new Headers(init.headers);
     if (init.body !== undefined && !headers.has("Content-Type")) {
       headers.set("Content-Type", "application/json");
@@ -251,9 +218,7 @@ export function createWebAppClient(
     const response = await webAppFetch(pathOrUrl, { ...init, headers });
     const text = await response.text();
     if (!response.ok) {
-      throw new Error(
-        `WebApp API ${pathOrUrl} returned HTTP ${response.status}: ${text}`,
-      );
+      throw new Error(`WebApp API ${pathOrUrl} returned HTTP ${response.status}: ${text}`);
     }
     return JSON.parse(text) as T;
   };
@@ -311,13 +276,7 @@ export async function openWebAppInBrowserless<T = Record<string, unknown>>(
   options: WebAppBrowserlessOptions,
 ): Promise<T> {
   const { url: rawUrl, queryId } = extractWebViewSource(source);
-  const {
-    tg,
-    urlVariable = "url",
-    keepAlive = true,
-    variables,
-    ...rest
-  } = options;
+  const { tg, urlVariable = "url", keepAlive = true, variables, ...rest } = options;
 
   const resolvedUrl = tg ? await tg.resolveMiniApp(rawUrl) : rawUrl;
   const mergedVariables = {

@@ -46,9 +46,7 @@ export function expandGithubSpecifier(specifier: string): string {
   const filePath = slash2 >= 0 ? pathPart.slice(slash2 + 1) : "";
 
   if (!owner || !repo || !filePath) {
-    throw new Error(
-      `invalid github specifier \`${specifier}\`: expected \`github:owner/repo/path/to/file.ts[@ref]\``,
-    );
+    throw new Error(`invalid github specifier \`${specifier}\`: expected \`github:owner/repo/path/to/file.ts[@ref]\``);
   }
 
   return `https://raw.githubusercontent.com/${owner}/${repo}/${gitRef}/${filePath}`;
@@ -72,8 +70,7 @@ async function fetchRemoteModule(url: string): Promise<string> {
   const parsed = new URL(url);
   const headers: Record<string, string> = {};
   if (
-    (parsed.hostname === "raw.githubusercontent.com" ||
-      parsed.hostname === "github.com") &&
+    (parsed.hostname === "raw.githubusercontent.com" || parsed.hostname === "github.com") &&
     Bun.env.GITHUB_TOKEN?.trim()
   ) {
     headers.Authorization = `Bearer ${Bun.env.GITHUB_TOKEN}`;
@@ -85,9 +82,7 @@ async function fetchRemoteModule(url: string): Promise<string> {
   });
   const body = await response.text();
   if (!response.ok) {
-    throw new Error(
-      `remote module \`${url}\` returned HTTP ${response.status}: ${body}`,
-    );
+    throw new Error(`remote module \`${url}\` returned HTTP ${response.status}: ${body}`);
   }
 
   remoteCache.set(url, body);
@@ -121,24 +116,18 @@ function createTelBundlerPlugin(): Bun.BunPlugin {
       });
 
       // Relative imports inside a remote module
-      build.onResolve(
-        { filter: /^\.\.?\//, namespace: REMOTE_NAMESPACE },
-        (args) => {
-          const joined = new URL(args.path, args.importer).toString();
-          return { path: joined, namespace: REMOTE_NAMESPACE };
-        },
-      );
+      build.onResolve({ filter: /^\.\.?\//, namespace: REMOTE_NAMESPACE }, (args) => {
+        const joined = new URL(args.path, args.importer).toString();
+        return { path: joined, namespace: REMOTE_NAMESPACE };
+      });
 
-      build.onLoad(
-        { filter: /.*/, namespace: REMOTE_NAMESPACE },
-        async (args) => {
-          const contents = await fetchRemoteModule(args.path);
-          return {
-            contents,
-            loader: inferLoader(args.path),
-          };
-        },
-      );
+      build.onLoad({ filter: /.*/, namespace: REMOTE_NAMESPACE }, async (args) => {
+        const contents = await fetchRemoteModule(args.path);
+        return {
+          contents,
+          loader: inferLoader(args.path),
+        };
+      });
     },
   };
 }
@@ -148,9 +137,7 @@ function createTelBundlerPlugin(): Bun.BunPlugin {
  * `tasks.js` files anywhere on disk can import `tel`, `tel/*`, `https://...`,
  * and `github:...` without requiring `node_modules`, then evaluates it as ESM.
  */
-export async function importConfigModule(
-  fullPath: string,
-): Promise<{ default?: unknown }> {
+export async function importConfigModule(fullPath: string): Promise<{ default?: unknown }> {
   const result = await Bun.build({
     entrypoints: [fullPath],
     target: "bun",
@@ -159,9 +146,7 @@ export async function importConfigModule(
   });
 
   if (!result.success) {
-    const details = result.logs
-      .map((entry) => entry.message || String(entry))
-      .join("\n");
+    const details = result.logs.map((entry) => entry.message || String(entry)).join("\n");
     throw new Error(`failed to load config \`${fullPath}\`:\n${details}`);
   }
 
@@ -171,10 +156,7 @@ export async function importConfigModule(
   }
 
   const code = await output.text();
-  const tmpFile = join(
-    tmpdir(),
-    `tel-config-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.mjs`,
-  );
+  const tmpFile = join(tmpdir(), `tel-config-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.mjs`);
   writeFileSync(tmpFile, code, "utf8");
   try {
     return (await import(pathToFileURL(tmpFile).href)) as { default?: unknown };

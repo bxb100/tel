@@ -1,10 +1,5 @@
 import { env } from "../host.ts";
-import type {
-  ClickResult,
-  SentDice,
-  SentMessage,
-  TelegramChat,
-} from "../native.ts";
+import type { ClickResult, SentDice, SentMessage, TelegramChat } from "../native.ts";
 import { jevClick, type JevClickResult } from "./jev.ts";
 
 const DICE_EMOTICONS = ["🎲", "🏀", "🎯", "⚽", "🎳", "🎰"];
@@ -18,23 +13,13 @@ export interface LlmActionOptions {
   base_url?: string;
 }
 
-export type LlmActionResult =
-  | SentMessage
-  | SentDice
-  | ClickResult
-  | JevClickResult;
+export type LlmActionResult = SentMessage | SentDice | ClickResult | JevClickResult;
 
 export async function llmAction(
-  tg: Pick<
-    TelegramChat,
-    "sendText" | "sendDice" | "click" | "waitInlineKeyboard" | "clickButton"
-  >,
+  tg: Pick<TelegramChat, "sendText" | "sendDice" | "click" | "waitInlineKeyboard" | "clickButton">,
   promptOrOptions: string | LlmActionOptions,
 ): Promise<LlmActionResult> {
-  const options =
-    typeof promptOrOptions === "string"
-      ? { prompt: promptOrOptions }
-      : promptOrOptions;
+  const options = typeof promptOrOptions === "string" ? { prompt: promptOrOptions } : promptOrOptions;
 
   const prompt = options?.prompt;
   if (!prompt || !prompt.trim()) {
@@ -129,8 +114,7 @@ export async function llmAction(
       };
     }>;
   };
-  const rawArgs =
-    payload?.choices?.[0]?.message?.tool_calls?.[0]?.function?.arguments;
+  const rawArgs = payload?.choices?.[0]?.message?.tool_calls?.[0]?.function?.arguments;
   if (typeof rawArgs !== "string") {
     throw new Error("llm response did not include task_action tool arguments");
   }
@@ -151,16 +135,12 @@ export async function llmAction(
   switch (actionType) {
     case "text":
       if (typeof actionOpts.text !== "string") {
-        throw new Error(
-          "task_action.options.text is required for text action",
-        );
+        throw new Error("task_action.options.text is required for text action");
       }
       return await tg.sendText(actionOpts.text);
     case "dice":
       if (typeof actionOpts.dice !== "string") {
-        throw new Error(
-          "task_action.options.dice is required for dice action",
-        );
+        throw new Error("task_action.options.dice is required for dice action");
       }
       return await tg.sendDice(actionOpts.dice);
     case "click":
