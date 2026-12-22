@@ -1,6 +1,3 @@
-import type { HostContext } from "./host.ts";
-import type { TelegramChat } from "./native.ts";
-
 export type { HostContext } from "./host.ts";
 export { createHost, env, log, randomDelay, sleep } from "./host.ts";
 export type {
@@ -46,20 +43,17 @@ export {
   type WebViewKeepAliveOptions,
   type WebViewSource,
 } from "./plugins/webview.ts";
-
-export interface TelTask {
-  name: string;
-  chat_id?: string | number;
-  chatId?: string | number;
-  chat_name?: string;
-  chatName?: string;
-  delay?: number;
-  run(tg: TelegramChat, host: HostContext): Promise<void> | void;
-}
-
-/**
- * Type helper for writing `tasks.ts` with full IDE autocomplete.
- */
-export function defineTasks(tasks: TelTask[]): TelTask[] {
-  return tasks;
-}
+export {
+  defineTasks,
+  login,
+  logout,
+  resolveSessionPath,
+  run,
+  runTasks,
+  selectTasks,
+  validateTasks,
+  type CliRunOptions,
+  type RunOptions,
+  type TelTask,
+  type ValidatedTask,
+} from "./run.ts";

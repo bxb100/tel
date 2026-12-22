@@ -1,43 +1,20 @@
-This is a Telegram MTProto API CLI built on a **Bun runtime + Rust `napi-rs` host** architecture:
+This is a Telegram MTProto API CLI and Bun library built on a **Bun runtime + Rust `napi-rs` host** architecture:
 
-- **Rust native addon (`native/tel.node`)**: owns Telegram MTProto ([grammers](https://codeberg.org/Lonami/grammers)) and SQLite session storage (`rusqlite`).
-- **Bun TypeScript runtime (`js/`)**: owns CLI commands, single-file `tasks.ts` / `tasks.js` execution, virtual/remote module resolution (`Bun.build`), and non-Telegram plugins (`tel/browserless`, `tel/jev`, `tel/llm`, `tel/webview`).
+- **Rust native addon (`tel.node`)**: owns Telegram MTProto ([grammers](https://codeberg.org/Lonami/grammers)) and SQLite session storage (`rusqlite`).
+- **Bun TypeScript library & CLI (`js/`)**: provides a self-running `run([...])` entrypoint (directly runnable via `bun tasks.ts` or bundled into a single `tasks.js` with `bun build`), plus built-in plugins (`tel/browserless`, `tel/jev`, `tel/llm`, `tel/webview`).
 
 app_id: `9911045`
 api_hash: `45ae393448c97ddbd6c74d02b31ea024`
 
-## Commands
+## Configuration (`tasks.ts`) — Direct Run & Bundle
 
-Run via `./tel` (in release tarball) or `bun run js/cli.ts`:
-
-### Login
-
-`tel login` — Log in interactively and store session metadata (`session.db` + `.tel/sessions/*.sqlite`).
-
-### Logout
-
-`tel logout` — Log out and remove stored session files and metadata.
-
-### Config
-
-- `tel config --validate [tasks.ts]` (`-v`): Load and validate a TS/JS configuration file (syntax, imports, exported task objects, and `run(tg, host)` functions) without connecting to Telegram. Defaults to `tasks.ts`.
-
-### Run
-
-- `--config`: Path to TS/JS task configuration file (defaults to `tasks.ts`).
-- `--user`: Optional stored login user id. If omitted alongside `--session-path`, uses the single stored login; fails when multiple sessions exist.
-- `--session-path`: Optional path to an existing grammers SQLite session file (also read from `SESSION_PATH`).
-- `--task`: Optional task name filter; if omitted, runs all exported tasks in order.
-
-## Configuration (`tasks.ts` / `tasks.js`)
-
-The config file is a standard TypeScript or JavaScript ES module whose `default` export is a task object or an array of tasks:
+Write `tasks.ts` with `await run([...])` from `"tel"`:
 
 ```ts
-import { defineTasks } from "tel";
+import { run } from "tel";
 import { createWebAppClient, openWebAppInBrowserless } from "tel/webview";
 
-export default defineTasks([
+await run([
   {
     name: "web_checkin",
     chat_id: "123456789", // optional if chat_name is set
@@ -63,6 +40,31 @@ export default defineTasks([
 ]);
 ```
 
+Run or bundle directly with Bun (no external runner CLI needed):
+
+```bash
+# Validate tasks without connecting to Telegram
+bun tasks.ts --validate
+
+# Run directly
+bun tasks.ts --session-path session.sqlite --task web_checkin
+
+# Bundle everything (tel SDK + plugins + npm deps) into one standalone tasks.js
+bun build tasks.ts --target=bun --outfile dist/tasks.js
+
+# Run bundled tasks.js anywhere alongside `tel.node` (or TEL_NATIVE_PATH)
+bun dist/tasks.js --session-path session.sqlite
+```
+
+## CLI Commands (Optional)
+
+Run via `./tel` (in `tel-linux-x86_64.tar.gz`) or `bun run js/cli.ts`:
+
+- `tel login` — Log in interactively and store session metadata (`session.db` + `.tel/sessions/*.sqlite`).
+- `tel logout` — Log out and remove stored session files and metadata.
+- `tel config --validate [tasks.ts]` (`-v`) — Validate either self-running `await run([...])` or `export default` task files.
+- `tel run [--config tasks.ts] [--user <id>] [--session-path <path>] [--task <name>]` — Run unbundled task files via `Bun.build` loader.
+
 ### Host APIs (Rust `napi-rs` -> `tg`)
 
 - `tg.sendText(text)` -> `Promise<{ id, text }>`
@@ -77,24 +79,18 @@ export default defineTasks([
 - `tg.sendWebViewData(buttonText, data, { bot? }?)` -> `Promise<void>` (`messages.sendWebViewData`)
 - `tg.invokeWebViewCustomMethod(method, paramsJson, { bot? }?)` -> `Promise<string>` (`bots.invokeWebViewCustomMethod`)
 
-### Bun Runtime & Plugins
+### Built-in Modules
 
-Because tasks run directly in Bun, full Web/Node/Bun APIs (`fetch`, `URL`, `WebSocket`, `crypto`, `Bun.env`, `Bun.sleep`, npm packages) are available natively.
-
-Built-in virtual modules (automatically resolved via `Bun.build`, even for standalone `tasks.ts` files outside `node_modules`):
-
-- `tel`: `defineTasks`, TypeScript types, host helpers, and all built-in plugins
+- `tel`: `run`, `runTasks`, `defineTasks`, `validateTasks`, `login`, `logout`, types, host helpers, and all built-in plugins
 - `tel/host`: `{ env, sleep, randomDelay, fetch, log }`
 - `tel/browserless`: `browserless(options)`
 - `tel/jev`: `jevClick(tg, options)`
 - `tel/llm`: `llmAction(tg, promptOrOptions)`
 - `tel/webview`: `parseWebAppUrl`, `createWebAppClient`, `openWebAppInBrowserless`, `withWebViewKeepAlive`, `WEBVIEW_BRIDGE_INIT_SCRIPT`
 
-Remote ESM imports (`https://...`, `http://...`, and `github:owner/repo/path/to/file.ts[@ref]` with automatic `GITHUB_TOKEN` auth) are also supported out of the box.
-
 ## Code Generator (`vp create tel-config`)
 
-A Vite+ Bingo code generator lives in `generators/tel-config/` (registered in `vite.config.ts` under `create.templates`) for scaffolding `tasks.ts` configs from presets (`basic`, `browserless`, `webview-api`, `jev`, `llm`):
+A Vite+ Bingo code generator lives in `generators/tel-config/` (registered in `vite.config.ts` under `create.templates`) for scaffolding self-running `tasks.ts` configs from presets (`basic`, `browserless`, `webview-api`, `jev`, `llm`):
 
 ```bash
 # Interactive
@@ -110,7 +106,7 @@ vp create tel-config --no-interactive -- \
 
 ## Examples
 
-Feature-focused examples live in `doc/examples/`:
+Feature-focused self-running examples live in `doc/examples/`:
 
 - `doc/examples/basic.ts`: `sendText`, `sendDice`, `click`, `delay`
 - `doc/examples/browserless.ts`: Inline WebView / MiniApp + Browserless session reuse (`reconnect`) & `queryId` keep-alive
@@ -120,9 +116,9 @@ Feature-focused examples live in `doc/examples/`:
 
 ## GitHub Actions Usage
 
-Release artifacts (`tel-linux-x86_64.tar.gz`) bundle `native/tel.node`, `js/`, `package.json`, and an executable `tel` wrapper script. No `bun install` is needed:
+Release assets publish both `tel-linux-x86_64.node` (single native addon for bundled `tasks.js`) and `tel-linux-x86_64.tar.gz` (full CLI). For bundled configs, only `tel.node` + `tasks.js` + `session.sqlite` are needed:
 
 ```yaml
 - uses: oven-sh/setup-bun@v2
-- run: ./tel run --config tasks.ts --session-path session.sqlite
+- run: bun tasks.js --session-path session.sqlite
 ```

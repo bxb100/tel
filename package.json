@@ -21,7 +21,7 @@
     "build:native": "cargo build --release --locked && bun run js/copy-native.ts release",
     "build:native:debug": "cargo build && bun run js/copy-native.ts debug",
     "test": "bun test",
-    "validate": "for f in doc/examples/*.ts; do bun run js/cli.ts config --validate \"$f\"; done",
+    "validate": "for f in doc/examples/*.ts; do bun \"$f\" --validate; done",
     "prepare": "vp config"
   },
   "devDependencies": {

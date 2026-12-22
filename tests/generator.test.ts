@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -113,6 +113,52 @@ describe("tel-config Vite+ generator template", () => {
       };
       expect(meta.preset).toBe("webview-api");
       expect(meta.name).toBe("my_checkin");
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  });
+
+  test("bundles self-running tasks.ts into a standalone tasks.js runnable in an isolated dir", () => {
+    const outDir = join(
+      tmpdir(),
+      `tel-bundle-run-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    );
+    mkdirSync(outDir, { recursive: true });
+    const bundlePath = join(outDir, "tasks.js");
+
+    try {
+      const build = Bun.spawnSync(
+        [
+          "bun",
+          "build",
+          resolve("doc/examples/browserless.ts"),
+          "--target=bun",
+          "--outfile",
+          bundlePath,
+        ],
+        { stdout: "pipe", stderr: "pipe" },
+      );
+      expect(build.exitCode).toBe(0);
+      expect(existsSync(bundlePath)).toBe(true);
+
+      // Simulate GitHub Actions: only `tasks.js` + `tel.node` in an isolated directory.
+      copyFileSync(resolve("native/tel.node"), join(outDir, "tel.node"));
+
+      const validate = Bun.spawnSync(["bun", bundlePath, "--validate"], {
+        cwd: outDir,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(validate.exitCode).toBe(0);
+      expect(validate.stdout.toString()).toContain("Configuration is valid (1 task(s)).");
+
+      const help = Bun.spawnSync(["bun", bundlePath, "--help"], {
+        cwd: outDir,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(help.exitCode).toBe(0);
+      expect(help.stdout.toString()).toContain("inline_webview_browserless");
     } finally {
       rmSync(outDir, { recursive: true, force: true });
     }

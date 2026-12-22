@@ -1,10 +1,10 @@
 // OpenAI-compatible LLM tool calling for dynamic Telegram action selection.
 // Reads `OPENAI_API_KEY`, `OPENAI_MODEL`, and optional `OPENAI_BASE_URL` from env.
 
-import { defineTasks } from "tel";
+import { run } from "tel";
 import { llmAction } from "tel/llm";
 
-export default defineTasks([
+await run([
   {
     name: "llm_action_example",
     chat_id: "987654321",

@@ -147,7 +147,9 @@ export function resolveNativeAddonPath(): string {
     return resolve(process.env.TEL_NATIVE_PATH);
   }
 
-  const root = resolve(import.meta.dir, "..");
+  const cwd = process.cwd();
+  const scriptDir = import.meta.dir;
+  const parentDir = resolve(scriptDir, "..");
   const libName =
     process.platform === "darwin"
       ? "libtel.dylib"
@@ -156,9 +158,15 @@ export function resolveNativeAddonPath(): string {
         : "libtel.so";
 
   const candidates = [
-    resolve(root, "native", "tel.node"),
-    resolve(root, "target", "release", libName),
-    resolve(root, "target", "debug", libName),
+    ...new Set([
+      resolve(cwd, "tel.node"),
+      resolve(cwd, "native", "tel.node"),
+      resolve(scriptDir, "tel.node"),
+      resolve(scriptDir, "native", "tel.node"),
+      resolve(parentDir, "native", "tel.node"),
+      resolve(parentDir, "target", "release", libName),
+      resolve(parentDir, "target", "debug", libName),
+    ]),
   ];
 
   for (const candidate of candidates) {

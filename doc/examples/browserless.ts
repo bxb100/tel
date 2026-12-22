@@ -1,11 +1,11 @@
 // Dynamic webpage automation: Inline WebView / MiniApp button + Browserless BQL
 // session reuse (`reconnect`) with automatic `queryId` keep-alive.
 
-import { defineTasks } from "tel";
+import { run } from "tel";
 import { browserless } from "tel/browserless";
 import { openWebAppInBrowserless } from "tel/webview";
 
-export default defineTasks([
+await run([
   {
     name: "inline_webview_browserless",
     chat_id: "123456789",

@@ -1,10 +1,10 @@
 // Smart inline button selection using System One (JEV) API.
 // Reads `TYPESAFE_API_KEY` or `JEV_API_KEY` from environment variables by default.
 
-import { defineTasks } from "tel";
+import { run } from "tel";
 import { jevClick } from "tel/jev";
 
-export default defineTasks([
+await run([
   {
     name: "jev_verify_button",
     chat_id: "1122334455",

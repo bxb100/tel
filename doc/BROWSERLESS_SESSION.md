@@ -11,10 +11,11 @@
 ## Example
 
 ```ts
-import { defineTasks } from "tel";
+import { run } from "tel";
 import { browserless } from "tel/browserless";
+import { openWebAppInBrowserless } from "tel/webview";
 
-export default defineTasks([
+await run([
   {
     name: "verify_flow",
     chat_id: "123456789",
@@ -23,13 +24,12 @@ export default defineTasks([
       const open = await tg.click("📱");
       const token = host.env("BROWSERLESS_TOKEN");
 
-      const go = await browserless<{
+      const go = await openWebAppInBrowserless<{
         reconnect: { browserQLEndpoint: string };
-      }>({
-        token,
+      }>(open, {
         tg,
+        token,
         operationName: "Go",
-        variables: { url: open.value },
         query: `
           mutation Go($url: String!) {
             goto(url: $url, waitUntil: networkIdle) { status }

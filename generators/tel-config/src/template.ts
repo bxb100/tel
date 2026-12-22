@@ -71,9 +71,9 @@ export function renderTaskConfig(options: TelConfigTemplateOptions): string {
 
   switch (options.preset) {
     case "basic":
-      return `import { defineTasks } from "tel";
+      return `import { run } from "tel";
 
-export default defineTasks([
+await run([
   {
 ${header}
     async run(tg, host) {
@@ -88,11 +88,11 @@ ${header}
 `;
 
     case "browserless":
-      return `import { defineTasks } from "tel";
+      return `import { run } from "tel";
 import { browserless } from "tel/browserless";
 import { openWebAppInBrowserless } from "tel/webview";
 
-export default defineTasks([
+await run([
   {
 ${header}
     async run(tg, host) {
@@ -140,10 +140,10 @@ ${header}
 `;
 
     case "webview-api":
-      return `import { defineTasks } from "tel";
+      return `import { run } from "tel";
 import { createWebAppClient } from "tel/webview";
 
-export default defineTasks([
+await run([
   {
 ${header}
     async run(tg) {
@@ -167,10 +167,10 @@ ${header}
 `;
 
     case "jev":
-      return `import { defineTasks } from "tel";
+      return `import { run } from "tel";
 import { jevClick } from "tel/jev";
 
-export default defineTasks([
+await run([
   {
 ${header}
     async run(tg) {
@@ -186,10 +186,10 @@ ${header}
 `;
 
     case "llm":
-      return `import { defineTasks } from "tel";
+      return `import { run } from "tel";
 import { llmAction } from "tel/llm";
 
-export default defineTasks([
+await run([
   {
 ${header}
     async run(tg) {
@@ -273,6 +273,7 @@ export default createTemplate({
 
   async produce({ options }) {
     const filename = options.filename.trim() || "tasks.ts";
+    const outJs = filename.replace(/\.tsx?$/, ".js");
     const meta = {
       name: options.name,
       preset: options.preset,
@@ -290,9 +291,10 @@ export default createTemplate({
         ".tel-generator.json": `${JSON.stringify(meta, null, 2)}\n`,
       },
       suggestions: [
-        `Validate config: bun run js/cli.ts config --validate ${filename}`,
-        `Run task:        bun run js/cli.ts run --config ${filename} --task ${options.name}`,
-        `Upload to R2:    mise run push ${filename}`,
+        `Validate: bun ${filename} --validate`,
+        `Run:      bun ${filename} --session-path <session.sqlite> --task ${options.name}`,
+        `Bundle:   bun build ${filename} --target=bun --outfile dist/${outJs}`,
+        `Upload:   mise run push dist/${outJs}`,
       ],
     };
   },

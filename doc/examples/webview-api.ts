@@ -2,10 +2,10 @@
 // Parses `#tgWebAppData` (`initData`) from an Inline WebView or Direct Link MiniApp
 // and authenticates directly against the WebApp HTTP API.
 
-import { defineTasks } from "tel";
+import { run } from "tel";
 import { createWebAppClient } from "tel/webview";
 
-export default defineTasks([
+await run([
   {
     name: "inline_webview_direct_api",
     chat_id: "123456789",
