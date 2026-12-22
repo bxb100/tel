@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { rmSync, writeFileSync } from "node:fs";
+import { readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nextCronDate, validateCron } from "../js/cron.ts";
@@ -122,9 +122,22 @@ describe("task validation and loader", () => {
     expect(() => selectTasks(tasks, "missing")).toThrow(/task not found/);
   });
 
-  test("loads doc/example.ts cleanly", async () => {
-    const tasks = await loadConfig("doc/example.ts");
-    expect(tasks).toHaveLength(4);
+  test("loads all doc/examples/*.ts cleanly", async () => {
+    const files = readdirSync("doc/examples")
+      .filter((f) => f.endsWith(".ts"))
+      .sort();
+    expect(files).toEqual([
+      "basic.ts",
+      "browserless.ts",
+      "jev.ts",
+      "llm.ts",
+      "webview-api.ts",
+    ]);
+
+    for (const file of files) {
+      const tasks = await loadConfig(`doc/examples/${file}`);
+      expect(tasks.length).toBeGreaterThanOrEqual(1);
+    }
   });
 
   test("loads standalone tasks.ts outside repo importing tel/* and remote HTTP TS", async () => {

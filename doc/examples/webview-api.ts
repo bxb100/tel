@@ -1,0 +1,42 @@
+// Direct WebApp backend API consumption (no headless browser needed):
+// Parses `#tgWebAppData` (`initData`) from an Inline WebView or Direct Link MiniApp
+// and authenticates directly against the WebApp HTTP API.
+
+import { defineTasks } from "tel";
+import { createWebAppClient } from "tel/webview";
+
+export default defineTasks([
+  {
+    name: "inline_webview_direct_api",
+    chat_id: "123456789",
+    chat_name: "@webapp_bot",
+    async run(tg) {
+      await tg.sendText("/checkin");
+      const webview = await tg.click("打开签到");
+
+      const api = createWebAppClient(webview, {
+        authHeader: "Authorization",
+        authScheme: "tma",
+      });
+
+      console.info("Authenticated as WebApp user:", api.user?.username ?? api.user?.id);
+
+      const result = await api.json<{ message: string }>("/api/checkin", {
+        method: "POST",
+      });
+      console.info("Check-in response:", result.message);
+    },
+  },
+  {
+    name: "miniapp_direct_api",
+    chat_id: "123456789",
+    chat_name: "@webapp_bot",
+    async run(tg) {
+      // Directly open a `https://t.me/<bot>/<short_name>` MiniApp without clicking a message button.
+      const launch = await tg.openMiniApp("https://t.me/webapp_bot/checkin?startapp=daily");
+      const api = createWebAppClient(launch);
+      const status = await api.json<{ ok: boolean }>("/api/status");
+      console.info("MiniApp status:", status);
+    },
+  },
+]);

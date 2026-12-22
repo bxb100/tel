@@ -18,6 +18,6 @@
     "build:native": "cargo build --release --locked && bun run js/copy-native.ts release",
     "build:native:debug": "cargo build && bun run js/copy-native.ts debug",
     "test": "bun test",
-    "validate": "bun run js/cli.ts config --validate doc/example.ts"
+    "validate": "for f in doc/examples/*.ts; do bun run js/cli.ts config --validate \"$f\"; done"
   }
 }

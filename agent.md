@@ -93,6 +93,16 @@ Built-in virtual modules (automatically resolved via `Bun.build`, even for stand
 
 Remote ESM imports (`https://...`, `http://...`, and `github:owner/repo/path/to/file.ts[@ref]` with automatic `GITHUB_TOKEN` auth) are also supported out of the box.
 
+## Examples
+
+Feature-focused examples live in `doc/examples/`:
+
+- `doc/examples/basic.ts`: `sendText`, `sendDice`, `click`, `cron`, `delay`
+- `doc/examples/browserless.ts`: Inline WebView / MiniApp + Browserless session reuse (`reconnect`) & `queryId` keep-alive
+- `doc/examples/webview-api.ts`: Direct WebApp backend API auth via `#tgWebAppData` (`createWebAppClient`)
+- `doc/examples/jev.ts`: System One / JEV smart inline button selection (`jevClick`)
+- `doc/examples/llm.ts`: OpenAI-compatible LLM tool calling (`llmAction`)
+
 ## GitHub Actions Usage
 
 Release artifacts (`tel-linux-x86_64.tar.gz`) bundle `native/tel.node`, `js/`, `package.json`, and an executable `tel` wrapper script. No `bun install` is needed:
