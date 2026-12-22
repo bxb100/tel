@@ -24,13 +24,21 @@ export interface RunOptions {
 
 export function validateTasks(exported: unknown, sourceName: string): ValidatedTask[] {
   if (exported == null) {
-    throw new Error(`config \`${sourceName}\` must have a default export (a task object or array of tasks)`);
+    throw new Error(
+      `config \`${sourceName}\` must have a default export (a task object or array of tasks)`,
+    );
   }
 
-  const rawList = Array.isArray(exported) ? exported : typeof exported === "object" ? [exported] : null;
+  const rawList = Array.isArray(exported)
+    ? exported
+    : typeof exported === "object"
+      ? [exported]
+      : null;
 
   if (!rawList) {
-    throw new Error(`config \`${sourceName}\` default export must be a task object or an array of tasks`);
+    throw new Error(
+      `config \`${sourceName}\` default export must be a task object or an array of tasks`,
+    );
   }
 
   if (rawList.length === 0) {
@@ -170,7 +178,9 @@ function verifyStoredSession(session: SessionRecord): string {
     throw new Error(`stored session for user ${session.userId} has no session path`);
   }
   if (!existsSync(session.sessionPath)) {
-    throw new Error(`stored session file is missing for user ${session.userId}: ${session.sessionPath}`);
+    throw new Error(
+      `stored session file is missing for user ${session.userId}: ${session.sessionPath}`,
+    );
   }
   return session.sessionPath;
 }

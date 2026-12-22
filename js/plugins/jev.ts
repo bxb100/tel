@@ -38,7 +38,7 @@ export function resolveJsonPath(obj: unknown, path: string): string {
     const normalized = trimmed.replace(/^\$\.?/, "");
     segments = [];
     for (const part of normalized.split(".")) {
-      for (const match of part.matchAll(/([^\[\]]+)|\[(\d+)\]/g)) {
+      for (const match of part.matchAll(/([^[\]]+)|\[(\d+)\]/g)) {
         segments.push(match[1] !== undefined ? match[1] : Number(match[2]));
       }
     }
@@ -67,10 +67,15 @@ export async function jevClick(
   }
 
   const baseUrl =
-    options.baseUrl ?? options.base_url ?? env("TYPESAFE_BASE_URL") ?? env("JEV_BASE_URL") ?? DEFAULT_BASE_URL;
+    options.baseUrl ??
+    options.base_url ??
+    env("TYPESAFE_BASE_URL") ??
+    env("JEV_BASE_URL") ??
+    DEFAULT_BASE_URL;
   const model = options.model ?? env("TYPESAFE_MODEL") ?? env("JEV_MODEL") ?? DEFAULT_MODEL;
   const choicePath = options.choice ?? DEFAULT_CHOICE_PATH;
-  const instructions = options.instructions ?? options.key ?? "Select the appropriate button to click";
+  const instructions =
+    options.instructions ?? options.key ?? "Select the appropriate button to click";
 
   const keyboard = await tg.waitInlineKeyboard({
     timeoutMs: options.timeoutMs,
@@ -113,7 +118,7 @@ export async function jevClick(
   try {
     json = JSON.parse(payload);
   } catch (err) {
-    throw new Error(`failed to parse System One API response JSON: ${err}`);
+    throw new Error(`failed to parse System One API response JSON: ${String(err)}`);
   }
 
   const choice = resolveJsonPath(json, choicePath);

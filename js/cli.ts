@@ -72,7 +72,9 @@ async function main(): Promise<void> {
       });
 
       if (values.help) {
-        console.log("Usage: tel run [--config tasks.ts] [--user <id>] [--session-path <path>] [--task <name>]");
+        console.log(
+          "Usage: tel run [--config tasks.ts] [--user <id>] [--session-path <path>] [--task <name>]",
+        );
         return;
       }
 

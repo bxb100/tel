@@ -91,9 +91,9 @@ describe("task validation and loader", () => {
       ),
     ).toThrow(/duplicate task name/);
 
-    expect(() => validateTasks([{ name: "c", chat_id: "1", cron: "bad", run() {} }], "cron.ts")).toThrow(
-      /invalid cron/,
-    );
+    expect(() =>
+      validateTasks([{ name: "c", chat_id: "1", cron: "bad", run() {} }], "cron.ts"),
+    ).toThrow(/invalid cron/);
 
     expect(() => validateTasks([{ name: "c", run() {} }], "nochat.ts")).toThrow(/chat_id/);
   });
@@ -126,13 +126,19 @@ describe("task validation and loader", () => {
     const server = Bun.serve({
       port: 0,
       fetch() {
-        return new Response(`export function formatCode(code: string): string { return "CODE:" + code; }`, {
-          headers: { "Content-Type": "application/typescript" },
-        });
+        return new Response(
+          `export function formatCode(code: string): string { return "CODE:" + code; }`,
+          {
+            headers: { "Content-Type": "application/typescript" },
+          },
+        );
       },
     });
 
-    const externalFile = join(tmpdir(), `tel-standalone-${Date.now()}-${Math.random().toString(16).slice(2)}.ts`);
+    const externalFile = join(
+      tmpdir(),
+      `tel-standalone-${Date.now()}-${Math.random().toString(16).slice(2)}.ts`,
+    );
     writeFileSync(
       externalFile,
       `
@@ -159,7 +165,7 @@ describe("task validation and loader", () => {
       const sent: string[] = [];
       await tasks[0]!.run(
         {
-          async sendText(text) {
+          async sendText(text: string) {
             sent.push(text);
             return { id: 1, text };
           },
@@ -168,7 +174,7 @@ describe("task validation and loader", () => {
       );
       expect(sent).toEqual(["CODE:42"]);
     } finally {
-      server.stop(true);
+      await server.stop(true);
       rmSync(externalFile, { force: true });
     }
   });

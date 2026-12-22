@@ -1,6 +1,15 @@
 import { defineConfig } from "vite-plus";
 
 export default defineConfig({
+  create: {
+    templates: [
+      {
+        name: "tel-config",
+        description: "Generate a tel TypeScript task configuration (tasks.ts)",
+        template: "./generators/tel-config",
+      },
+    ],
+  },
   staged: {
     "*": "vp check --fix",
   },

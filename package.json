@@ -2,6 +2,12 @@
   "name": "tel",
   "version": "0.1.0",
   "description": "Telegram MTProto CLI powered by Bun runtime and Rust napi-rs host",
+  "bin": {
+    "tel": "./js/cli.ts"
+  },
+  "workspaces": [
+    "generators/*"
+  ],
   "type": "module",
   "exports": {
     ".": "./js/index.ts",
@@ -11,9 +17,6 @@
     "./llm": "./js/plugins/llm.ts",
     "./webview": "./js/plugins/webview.ts"
   },
-  "bin": {
-    "tel": "./js/cli.ts"
-  },
   "scripts": {
     "build:native": "cargo build --release --locked && bun run js/copy-native.ts release",
     "build:native:debug": "cargo build && bun run js/copy-native.ts debug",
@@ -21,12 +24,12 @@
     "validate": "for f in doc/examples/*.ts; do bun run js/cli.ts config --validate \"$f\"; done",
     "prepare": "vp config"
   },
-  "overrides": {
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001"
-  },
   "devDependencies": {
     "@types/bun": "^1.5.0",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001",
     "vite-plus": "1.11.1"
+  },
+  "overrides": {
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001"
   }
 }

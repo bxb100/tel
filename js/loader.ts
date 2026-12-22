@@ -46,7 +46,9 @@ export function expandGithubSpecifier(specifier: string): string {
   const filePath = slash2 >= 0 ? pathPart.slice(slash2 + 1) : "";
 
   if (!owner || !repo || !filePath) {
-    throw new Error(`invalid github specifier \`${specifier}\`: expected \`github:owner/repo/path/to/file.ts[@ref]\``);
+    throw new Error(
+      `invalid github specifier \`${specifier}\`: expected \`github:owner/repo/path/to/file.ts[@ref]\``,
+    );
   }
 
   return `https://raw.githubusercontent.com/${owner}/${repo}/${gitRef}/${filePath}`;
@@ -146,7 +148,7 @@ export async function importConfigModule(fullPath: string): Promise<{ default?: 
   });
 
   if (!result.success) {
-    const details = result.logs.map((entry) => entry.message || String(entry)).join("\n");
+    const details = result.logs.map((entry) => entry.message || JSON.stringify(entry)).join("\n");
     throw new Error(`failed to load config \`${fullPath}\`:\n${details}`);
   }
 
@@ -156,7 +158,10 @@ export async function importConfigModule(fullPath: string): Promise<{ default?: 
   }
 
   const code = await output.text();
-  const tmpFile = join(tmpdir(), `tel-config-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.mjs`);
+  const tmpFile = join(
+    tmpdir(),
+    `tel-config-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.mjs`,
+  );
   writeFileSync(tmpFile, code, "utf8");
   try {
     return (await import(pathToFileURL(tmpFile).href)) as { default?: unknown };

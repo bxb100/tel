@@ -38,29 +38,29 @@ import { defineTasks } from "tel";
 import { createWebAppClient, openWebAppInBrowserless } from "tel/webview";
 
 export default defineTasks([
-    {
-        name: "web_checkin",
-        chat_id: "123456789", // optional if chat_name is set
-        chat_name: "@some_bot", // fallback to resolveUsername when missing from dialogs
-        cron: "0 0 9 * * *", // optional 5-field or 6-field UTC cron trigger
-        delay: 30, // optional random startup delay in seconds (1..=delay)
-        async run(tg, host) {
-            await tg.sendText("/checkin");
-            const btn = await tg.click("签到");
+  {
+    name: "web_checkin",
+    chat_id: "123456789", // optional if chat_name is set
+    chat_name: "@some_bot", // fallback to resolveUsername when missing from dialogs
+    cron: "0 0 9 * * *", // optional 5-field or 6-field UTC cron trigger
+    delay: 30, // optional random startup delay in seconds (1..=delay)
+    async run(tg, host) {
+      await tg.sendText("/checkin");
+      const btn = await tg.click("签到");
 
-            // Mode 1: Direct backend API auth using `#tgWebAppData` (no browser)
-            const api = createWebAppClient(btn);
-            await api.json("/api/checkin", { method: "POST" });
+      // Mode 1: Direct backend API auth using `#tgWebAppData` (no browser)
+      const api = createWebAppClient(btn);
+      await api.json("/api/checkin", { method: "POST" });
 
-            // Mode 2: Dynamic webpage via Browserless (auto MiniApp resolve + queryId keep-alive)
-            await openWebAppInBrowserless(btn, {
-                tg,
-                token: host.env("BROWSERLESS_TOKEN"),
-                operationName: "Go",
-                query: "mutation Go($url: String!) { goto(url: $url) { status } }",
-            });
-        },
+      // Mode 2: Dynamic webpage via Browserless (auto MiniApp resolve + queryId keep-alive)
+      await openWebAppInBrowserless(btn, {
+        tg,
+        token: host.env("BROWSERLESS_TOKEN"),
+        operationName: "Go",
+        query: "mutation Go($url: String!) { goto(url: $url) { status } }",
+      });
     },
+  },
 ]);
 ```
 
@@ -92,6 +92,22 @@ Built-in virtual modules (automatically resolved via `Bun.build`, even for stand
 - `tel/webview`: `parseWebAppUrl`, `createWebAppClient`, `openWebAppInBrowserless`, `withWebViewKeepAlive`, `WEBVIEW_BRIDGE_INIT_SCRIPT`
 
 Remote ESM imports (`https://...`, `http://...`, and `github:owner/repo/path/to/file.ts[@ref]` with automatic `GITHUB_TOKEN` auth) are also supported out of the box.
+
+## Code Generator (`vp create tel-config`)
+
+A Vite+ Bingo code generator lives in `generators/tel-config/` (registered in `vite.config.ts` under `create.templates`) for scaffolding `tasks.ts` configs from presets (`basic`, `browserless`, `webview-api`, `jev`, `llm`):
+
+```bash
+# Interactive
+vp create tel-config
+
+# Non-interactive (pass generator options including --directory after --)
+vp create tel-config --no-interactive -- \
+  --directory ../my-config \
+  --name daily_checkin \
+  --preset browserless \
+  --chat-name @example_bot
+```
 
 ## Examples
 

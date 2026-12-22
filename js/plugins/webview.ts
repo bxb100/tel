@@ -120,9 +120,12 @@ export function parseWebAppUrl(source: WebViewSource): ParsedWebAppUrl {
   const hashRaw = parsedUrl.hash.startsWith("#") ? parsedUrl.hash.slice(1) : parsedUrl.hash;
   const hashParams = new URLSearchParams(hashRaw);
 
-  const initData = hashParams.get("tgWebAppData") ?? parsedUrl.searchParams.get("tgWebAppData") ?? "";
+  const initData =
+    hashParams.get("tgWebAppData") ?? parsedUrl.searchParams.get("tgWebAppData") ?? "";
   if (!initData) {
-    throw new Error(`URL does not contain \`tgWebAppData\` (initData): ${parsedUrl.origin}${parsedUrl.pathname}`);
+    throw new Error(
+      `URL does not contain \`tgWebAppData\` (initData): ${parsedUrl.origin}${parsedUrl.pathname}`,
+    );
   }
 
   const params: Record<string, string> = {};
@@ -170,14 +173,18 @@ export function parseWebAppUrl(source: WebViewSource): ParsedWebAppUrl {
  * Mode 1 (Direct API): Creates a lightweight HTTP client bound to the WebApp's
  * origin and signed `tgWebAppData` (`initData`), avoiding headless browser overhead.
  */
-export function createWebAppClient(source: WebViewSource, options: WebAppClientOptions = {}): WebAppClient {
+export function createWebAppClient(
+  source: WebViewSource,
+  options: WebAppClientOptions = {},
+): WebAppClient {
   const parsed = parseWebAppUrl(source);
   const baseUrl = options.baseUrl ?? parsed.origin;
   const authHeader = options.authHeader ?? "Authorization";
   const authScheme = options.authScheme ?? "tma";
   const defaultTimeoutMs = options.timeoutMs;
 
-  const extraHeaders = typeof options.headers === "function" ? options.headers(parsed) : (options.headers ?? {});
+  const extraHeaders =
+    typeof options.headers === "function" ? options.headers(parsed) : (options.headers ?? {});
 
   const buildHeaders = (initHeaders?: HeadersInit): Headers => {
     const headers = new Headers();
@@ -201,7 +208,8 @@ export function createWebAppClient(source: WebViewSource, options: WebAppClientO
     const { timeoutMs, headers: initHeaders, signal, ...rest } = init;
     const effectiveTimeout = timeoutMs ?? defaultTimeoutMs;
     const effectiveSignal =
-      signal ?? (effectiveTimeout !== undefined ? AbortSignal.timeout(effectiveTimeout) : undefined);
+      signal ??
+      (effectiveTimeout !== undefined ? AbortSignal.timeout(effectiveTimeout) : undefined);
 
     return await fetch(targetUrl, {
       ...rest,
@@ -210,7 +218,10 @@ export function createWebAppClient(source: WebViewSource, options: WebAppClientO
     });
   };
 
-  const webAppJson = async <T = unknown>(pathOrUrl: string, init: WebAppFetchInit = {}): Promise<T> => {
+  const webAppJson = async <T = unknown>(
+    pathOrUrl: string,
+    init: WebAppFetchInit = {},
+  ): Promise<T> => {
     const headers = new Headers(init.headers);
     if (init.body !== undefined && !headers.has("Content-Type")) {
       headers.set("Content-Type", "application/json");

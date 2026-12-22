@@ -23,7 +23,12 @@ export type {
   WebViewResult,
 } from "./native.ts";
 export { appendToken, browserless, type BrowserlessOptions } from "./plugins/browserless.ts";
-export { jevClick, resolveJsonPath, type JevClickOptions, type JevClickResult } from "./plugins/jev.ts";
+export {
+  jevClick,
+  resolveJsonPath,
+  type JevClickOptions,
+  type JevClickResult,
+} from "./plugins/jev.ts";
 export { llmAction, type LlmActionOptions, type LlmActionResult } from "./plugins/llm.ts";
 export {
   createWebAppClient,

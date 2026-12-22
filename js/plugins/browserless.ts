@@ -29,7 +29,9 @@ export function appendToken(baseUrl: string, token: string): string {
   return url.toString();
 }
 
-export async function browserless<T = Record<string, unknown>>(options: BrowserlessOptions): Promise<T> {
+export async function browserless<T = Record<string, unknown>>(
+  options: BrowserlessOptions,
+): Promise<T> {
   if (!options || typeof options !== "object") {
     throw new Error("browserless(options) requires an options object");
   }
@@ -84,7 +86,7 @@ export async function browserless<T = Record<string, unknown>>(options: Browserl
   try {
     json = JSON.parse(payload) as { data?: T; errors?: unknown };
   } catch (err) {
-    throw new Error(`failed to parse browserless response as JSON: ${err}`);
+    throw new Error(`failed to parse browserless response as JSON: ${String(err)}`);
   }
 
   if (json.errors) {

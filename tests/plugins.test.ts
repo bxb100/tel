@@ -12,7 +12,10 @@ import {
 
 describe("tel/browserless plugin", () => {
   test("appends token without clobbering existing query params", () => {
-    const built = appendToken("https://production-sfo.browserless.io/stealth/bql?humanlike=true", "tok &1");
+    const built = appendToken(
+      "https://production-sfo.browserless.io/stealth/bql?humanlike=true",
+      "tok &1",
+    );
     const parsed = new URL(built);
     expect(parsed.searchParams.get("humanlike")).toBe("true");
     expect(parsed.searchParams.get("token")).toBe("tok &1");
@@ -53,7 +56,7 @@ describe("tel/browserless plugin", () => {
         variables: { url: "https://t.me/bot/app?resolved=1" },
       });
     } finally {
-      server.stop(true);
+      await server.stop(true);
     }
   });
 
@@ -74,7 +77,7 @@ describe("tel/browserless plugin", () => {
         }),
       ).rejects.toThrow(/session expired/);
     } finally {
-      server.stop(true);
+      await server.stop(true);
     }
   });
 });
@@ -138,7 +141,7 @@ describe("tel/jev plugin", () => {
       });
       expect(clicked).toEqual([[42, 1]]);
     } finally {
-      server.stop(true);
+      await server.stop(true);
     }
   });
 });
@@ -201,7 +204,7 @@ describe("tel/llm plugin", () => {
       expect(res).toEqual({ id: 7, text: "hello from llm" });
       expect(sent).toEqual(["hello from llm"]);
     } finally {
-      server.stop(true);
+      await server.stop(true);
     }
   });
 });
@@ -231,7 +234,9 @@ describe("tel/webview plugin", () => {
     expect(parsed.platform).toBe("android");
     expect(parsed.themeParams).toEqual({ bg_color: "#ffffff" });
 
-    expect(() => parseWebAppUrl({ kind: "answer", value: "ok" })).toThrow(/expected a WebView or URL result/);
+    expect(() => parseWebAppUrl({ kind: "answer", value: "ok" })).toThrow(
+      /expected a WebView or URL result/,
+    );
   });
 
   test("Mode 1: createWebAppClient sends authenticated API requests directly", async () => {
@@ -259,7 +264,7 @@ describe("tel/webview plugin", () => {
       expect(seenPath).toBe("/api/checkin");
       expect(seenAuth).toBe(`tma ${sampleInitData}`);
     } finally {
-      server.stop(true);
+      await server.stop(true);
     }
   });
 
@@ -305,7 +310,7 @@ describe("tel/webview plugin", () => {
       expect(prolonged.length).toBeGreaterThanOrEqual(1);
       expect(prolonged[0]).toBe("123456789012345678");
     } finally {
-      server.stop(true);
+      await server.stop(true);
     }
   });
 

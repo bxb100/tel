@@ -108,7 +108,11 @@ export interface TelegramChat {
   resolveMiniApp(url: string, options?: WebViewOptions): Promise<string>;
   prolongWebView(queryId: string, options?: ProlongWebViewOptions): Promise<boolean>;
   sendWebViewData(buttonText: string, data: string, options?: WebViewBotOptions): Promise<void>;
-  invokeWebViewCustomMethod(customMethod: string, paramsJson: string, options?: WebViewBotOptions): Promise<string>;
+  invokeWebViewCustomMethod(
+    customMethod: string,
+    paramsJson: string,
+    options?: WebViewBotOptions,
+  ): Promise<string>;
 }
 
 export interface NativeTelegramClient {
@@ -145,7 +149,11 @@ export function resolveNativeAddonPath(): string {
 
   const root = resolve(import.meta.dir, "..");
   const libName =
-    process.platform === "darwin" ? "libtel.dylib" : process.platform === "win32" ? "tel.dll" : "libtel.so";
+    process.platform === "darwin"
+      ? "libtel.dylib"
+      : process.platform === "win32"
+        ? "tel.dll"
+        : "libtel.so";
 
   const candidates = [
     resolve(root, "native", "tel.node"),
