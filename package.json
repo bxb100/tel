@@ -1,0 +1,22 @@
+{
+  "name": "tel",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Telegram MTProto CLI powered by Bun runtime and Rust napi-rs host",
+  "bin": {
+    "tel": "./js/cli.ts"
+  },
+  "exports": {
+    ".": "./js/index.ts",
+    "./host": "./js/host.ts",
+    "./browserless": "./js/plugins/browserless.ts",
+    "./jev": "./js/plugins/jev.ts",
+    "./llm": "./js/plugins/llm.ts"
+  },
+  "scripts": {
+    "build:native": "cargo build --release --locked && bun run js/copy-native.ts release",
+    "build:native:debug": "cargo build && bun run js/copy-native.ts debug",
+    "test": "bun test",
+    "validate": "bun run js/cli.ts config --validate doc/example.ts"
+  }
+}

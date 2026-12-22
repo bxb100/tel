@@ -18,16 +18,24 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Build
+      - name: Build native Telegram addon
         run: cargo build --release --locked
 
-      - name: Package Unix binary
+      - name: Package Unix distribution
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist
-          cp "target/release/tel" "dist/tel"
-          tar -czf "tel-linux-x86_64.tar.gz" -C dist "tel"
+          mkdir -p dist/native
+          cp "target/release/libtel.so" "dist/native/tel.node"
+          cp -r js package.json tsconfig.json dist/
+          cat > dist/tel <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+          exec bun "${DIR}/js/cli.ts" "$@"
+          EOF
+          chmod +x dist/tel dist/js/cli.ts
+          tar -czf "tel-linux-x86_64.tar.gz" -C dist .
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7.0.1

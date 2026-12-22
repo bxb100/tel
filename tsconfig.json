@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "tel": ["./js/index.ts"],
+      "tel/*": ["./js/plugins/*", "./js/*"]
+    }
+  },
+  "include": ["js/**/*.ts", "tests/**/*.ts", "doc/**/*.ts"]
+}

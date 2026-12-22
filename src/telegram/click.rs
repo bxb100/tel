@@ -1,65 +1,65 @@
-use crate::ast;
-use crate::config::{ClickAction, JevOptions};
 use crate::telegram::TelegramConnection;
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Result, bail};
 use grammers_client::Client;
 use grammers_client::message::Message;
 use grammers_client::session::types::{PeerId, PeerRef};
 use grammers_client::tl;
 use grammers_client::tl::types::InlineButtonTypeUrl;
 use grammers_client::update::Update;
-use serde_json::Value;
 use std::time::Duration;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Instant, timeout_at};
-use tracing::{debug, info};
+use tracing::info;
 
-const CLICK_LOOKUP_LIMIT: usize = 30;
-const CLICK_WAIT: Duration = Duration::from_secs(15);
-const DEFAULT_CHOICE_PATH: &str = "/answers/choice/choice";
+pub const CLICK_LOOKUP_LIMIT: usize = 30;
+pub const DEFAULT_CLICK_WAIT: Duration = Duration::from_secs(15);
 
-/// What a completed `click` action produced.
-#[derive(Debug)]
-pub(super) enum ClickOutcome {
+/// What a completed inline button click produced.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClickOutcome {
     /// A callback button was clicked; carries the bot's answer text, if it replied.
     Answer(Option<String>),
     /// A URL button was matched; carries its target.
     Url(String),
 }
 
-pub(super) async fn click_inline_keyboard(
-    connection: &TelegramConnection,
-    peer: PeerRef,
-    click: &ClickAction,
-    jev: Option<&JevOptions>,
-    previous_message: Option<&Message>,
-) -> Result<ClickOutcome> {
-    let client = &connection.client;
-    let key = if click.is_jev(jev.is_some()) {
-        None
-    } else {
-        Some(
-            click
-                .key_text()
-                .context("key is required for click action when jev is not enabled")?,
-        )
-    };
-    let messages = inline_keyboard_messages(connection, peer, previous_message, key).await?;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InlineButtonMatch {
+    Callback(Vec<u8>),
+    Url(String),
+    Unsupported(String),
+}
 
-    if let Some(key) = key {
-        click_inline_keyboard_key(client, peer, &messages, key).await
-    } else {
-        let message = &messages[0];
-        let candidates = extract_inline_buttons(message.reply_markup().as_ref());
-        click_with_jev(client, peer, message, candidates, click, jev).await
+#[derive(Debug, Clone)]
+pub struct InlineCandidate {
+    pub text: String,
+    pub target: InlineButtonMatch,
+}
+
+impl InlineCandidate {
+    pub fn kind(&self) -> &'static str {
+        match &self.target {
+            InlineButtonMatch::Callback(_) => "callback",
+            InlineButtonMatch::Url(_) => "url",
+            InlineButtonMatch::Unsupported(_) => "unsupported",
+        }
+    }
+
+    pub fn url(&self) -> Option<&str> {
+        match &self.target {
+            InlineButtonMatch::Url(url) => Some(url.as_str()),
+            _ => None,
+        }
     }
 }
 
-async fn inline_keyboard_messages(
+/// Finds or waits for messages containing an inline keyboard in `peer`.
+pub async fn inline_keyboard_messages(
     connection: &TelegramConnection,
     peer: PeerRef,
     previous_message: Option<&Message>,
     key: Option<&str>,
+    wait: Duration,
 ) -> Result<Vec<Message>> {
     let ready = |messages: &[Message]| match key {
         None => !messages.is_empty(),
@@ -84,7 +84,7 @@ async fn inline_keyboard_messages(
         return Ok(found);
     }
 
-    let deadline = Instant::now() + CLICK_WAIT;
+    let deadline = Instant::now() + wait;
     let mut updates = connection.updates.lock().await;
     loop {
         match timeout_at(deadline, updates.recv()).await {
@@ -106,11 +106,41 @@ async fn inline_keyboard_messages(
     }
 
     bail!(
-        "no inline keyboard buttons found in the latest {CLICK_LOOKUP_LIMIT} messages or within {CLICK_WAIT:?}"
+        "no inline keyboard buttons found in the latest {CLICK_LOOKUP_LIMIT} messages or within {wait:?}"
     )
 }
 
-/// Returns the messages with an inline keyboard among the latest [`CLICK_LOOKUP_LIMIT`], newest first.
+/// Clicks the first inline keyboard button whose text starts with `key`.
+pub async fn click_by_key(
+    connection: &TelegramConnection,
+    peer: PeerRef,
+    previous_message: Option<&Message>,
+    key: &str,
+    wait: Duration,
+) -> Result<ClickOutcome> {
+    let messages =
+        inline_keyboard_messages(connection, peer, previous_message, Some(key), wait).await?;
+    click_inline_keyboard_key(&connection.client, peer, &messages, key).await
+}
+
+/// Clicks a specific inline button target on `message_id`.
+pub async fn click_target(
+    client: &Client,
+    peer: PeerRef,
+    message_id: i32,
+    target: &InlineButtonMatch,
+) -> Result<ClickOutcome> {
+    match target {
+        InlineButtonMatch::Callback(data) => {
+            click_inline_callback(client, peer, message_id, data.clone()).await
+        }
+        InlineButtonMatch::Url(url) => Ok(ClickOutcome::Url(url.clone())),
+        InlineButtonMatch::Unsupported(text) => {
+            bail!("matched inline keyboard button `{text}`, but this button type is not supported")
+        }
+    }
+}
+
 async fn recent_inline_keyboards(client: &Client, peer: PeerRef) -> Result<Vec<Message>> {
     let mut messages = client.iter_messages(peer).limit(CLICK_LOOKUP_LIMIT);
 
@@ -133,170 +163,7 @@ fn inline_keyboard_from_update(update: Update, peer: PeerId) -> Option<Message> 
     .then_some(message)
 }
 
-async fn click_with_jev(
-    client: &Client,
-    peer: PeerRef,
-    message: &Message,
-    candidates: Vec<InlineCandidate>,
-    click: &ClickAction,
-    jev: Option<&JevOptions>,
-) -> Result<ClickOutcome> {
-    let button_texts: Vec<String> = candidates.iter().map(|c| c.text.clone()).collect();
-    let message_text = message.text();
-    let instructions = click
-        .key_text()
-        .unwrap_or("Select the appropriate button to click");
-
-    let state = if message_text.trim().is_empty() {
-        instructions
-    } else {
-        message_text
-    };
-
-    let choice_path = click
-        .choice
-        .as_deref()
-        .or_else(|| jev.and_then(|options| options.choice.as_deref()));
-
-    let choice =
-        request_system_one_choice(state, &button_texts, instructions, choice_path, jev).await?;
-
-    let matched = candidates
-        .iter()
-        .find(|c| c.text == choice)
-        .or_else(|| {
-            candidates
-                .iter()
-                .find(|c| c.text.starts_with(&choice) || choice.starts_with(&c.text))
-        })
-        .or_else(|| {
-            candidates
-                .iter()
-                .find(|c| c.text.contains(&choice) || choice.contains(&c.text))
-        })
-        .ok_or_else(|| anyhow!("System One chose `{choice}`, but no matching button was found"))?;
-
-    info!(
-        "System One selected choice `{choice}`, clicking button `{}`",
-        matched.text
-    );
-
-    match &matched.target {
-        InlineButtonMatch::Callback(data) => {
-            click_inline_callback(client, peer, message.id(), data.clone()).await
-        }
-        InlineButtonMatch::Url(url) => Ok(ClickOutcome::Url(url.clone())),
-        InlineButtonMatch::Unsupported(text) => {
-            bail!("matched inline keyboard button `{text}`, but this button type is not supported")
-        }
-    }
-}
-
-async fn request_system_one_choice(
-    state: &str,
-    button_texts: &[String],
-    instructions: &str,
-    choice_path: Option<&str>,
-    jev: Option<&JevOptions>,
-) -> Result<String> {
-    let settings = JevSettings::resolve(jev)?;
-
-    let mut criteria = serde_json::Map::new();
-    for text in button_texts {
-        criteria.insert(text.clone(), serde_json::Value::String(text.clone()));
-    }
-
-    let body = serde_json::json!({
-        "model": settings.model,
-        "state": state,
-        "questions": {
-            "choice": {
-                "type": "choice",
-                "instructions": instructions,
-                "criteria": criteria,
-            }
-        }
-    });
-
-    debug!(
-        "requesting System One API: base_url={} model={}, {body}",
-        settings.base_url, settings.model
-    );
-
-    let response = reqwest::Client::new()
-        .post(&settings.base_url)
-        .bearer_auth(settings.api_key)
-        .json(&body)
-        .send()
-        .await
-        .context("failed to call System One API")?;
-
-    let status = response.status();
-    let payload = response
-        .text()
-        .await
-        .context("failed to read System One API response body")?;
-
-    debug!("System One API response: status={status} payload={payload}");
-
-    let payload = serde_json::from_str::<Value>(&payload)
-        .context("failed to parse System One API response JSON")?;
-
-    parse_system_one_choice(&payload, choice_path)
-}
-
-fn parse_system_one_choice(payload: &Value, choice_path: Option<&str>) -> Result<String> {
-    let path = choice_path.unwrap_or(DEFAULT_CHOICE_PATH);
-    let expr =
-        ast::parse_json_path(path).with_context(|| format!("invalid choice JSON path `{path}`"))?;
-    let value = ast::eval(&expr, payload)
-        .with_context(|| format!("choice JSON path `{path}` did not resolve"))?;
-
-    match value {
-        Value::String(value) => Ok(value.clone()),
-        Value::Number(value) => Ok(value.to_string()),
-        _ => bail!("choice JSON path `{path}` resolved to a non-scalar value"),
-    }
-}
-
-struct JevSettings {
-    api_key: String,
-    base_url: String,
-    model: String,
-}
-
-impl JevSettings {
-    fn resolve(options: Option<&JevOptions>) -> Result<Self> {
-        let options = options.cloned().unwrap_or_default();
-        Ok(Self {
-            api_key: setting(
-                options.api_key.as_deref(),
-                &["TYPESAFE_API_KEY", "JEV_API_KEY"],
-            )
-            .context("TYPESAFE_API_KEY or JEV_API_KEY is required for jev click")?,
-            base_url: setting(
-                options.base_url.as_deref(),
-                &["TYPESAFE_BASE_URL", "JEV_BASE_URL"],
-            )
-            .unwrap_or_else(|| "https://api.typesafe.ai/v1/systemone".to_string()),
-            model: setting(options.model.as_deref(), &["TYPESAFE_MODEL", "JEV_MODEL"])
-                .unwrap_or_else(|| "jev-latest".to_string()),
-        })
-    }
-}
-
-fn setting(value: Option<&str>, env_keys: &[&str]) -> Option<String> {
-    value
-        .map(str::to_string)
-        .or_else(|| env_keys.iter().find_map(|key| std::env::var(key).ok()))
-}
-
-struct InlineCandidate {
-    text: String,
-    target: InlineButtonMatch,
-}
-
-fn extract_inline_buttons(markup: Option<&tl::enums::ReplyMarkup>) -> Vec<InlineCandidate> {
+pub fn extract_inline_buttons(markup: Option<&tl::enums::ReplyMarkup>) -> Vec<InlineCandidate> {
     match markup {
         Some(tl::enums::ReplyMarkup::ReplyInlineMarkup(markup)) => {
             let mut candidates = Vec::new();
@@ -325,7 +192,6 @@ fn extract_inline_buttons(markup: Option<&tl::enums::ReplyMarkup>) -> Vec<Inline
     }
 }
 
-/// Clicks the inline keyboard button matching `key` (prefix match).
 async fn click_inline_keyboard_key(
     client: &Client,
     peer: PeerRef,
@@ -389,12 +255,6 @@ fn callback_answer_outcome(answer: tl::enums::messages::BotCallbackAnswer) -> Re
     Ok(ClickOutcome::Answer(text))
 }
 
-enum InlineButtonMatch {
-    Callback(Vec<u8>),
-    Url(String),
-    Unsupported(String),
-}
-
 fn find_inline_button(
     markup: Option<&tl::enums::ReplyMarkup>,
     key: &str,
@@ -409,7 +269,10 @@ fn find_inline_button(
 mod tests {
     use grammers_client::tl;
 
-    use super::{ClickOutcome, InlineButtonMatch, callback_answer_outcome, find_inline_button};
+    use super::{
+        ClickOutcome, InlineButtonMatch, callback_answer_outcome, extract_inline_buttons,
+        find_inline_button,
+    };
 
     #[test]
     fn finds_inline_callback_button_by_text() {
@@ -608,63 +471,12 @@ mod tests {
         }
         .into();
 
-        let candidates = super::extract_inline_buttons(Some(&markup));
+        let candidates = extract_inline_buttons(Some(&markup));
         assert_eq!(candidates.len(), 2);
         assert_eq!(candidates[0].text, "Option A");
-        assert!(matches!(
-            candidates[0].target,
-            super::InlineButtonMatch::Callback(_)
-        ));
+        assert_eq!(candidates[0].kind(), "callback");
         assert_eq!(candidates[1].text, "Option B");
-        assert!(matches!(
-            candidates[1].target,
-            super::InlineButtonMatch::Url(_)
-        ));
-    }
-
-    #[test]
-    fn parses_system_one_choice_response() {
-        let json = serde_json::json!({
-            "model": "jev-latest",
-            "answers": {
-                "choice": {
-                    "type": "choice",
-                    "choice": "Option A",
-                    "confidence": 0.95
-                }
-            }
-        });
-
-        let choice = super::parse_system_one_choice(&json, None).unwrap();
-        assert_eq!(choice, "Option A");
-    }
-
-    #[test]
-    fn parses_system_one_choice_with_custom_path() {
-        let json = serde_json::json!({
-            "result": {
-                "answers": {
-                    "choice": {
-                        "choice": "Custom Option"
-                    }
-                }
-            }
-        });
-
-        let choice =
-            super::parse_system_one_choice(&json, Some("/result/answers/choice/choice")).unwrap();
-        assert_eq!(choice, "Custom Option");
-    }
-
-    #[test]
-    fn parses_system_one_choice_with_dotted_path() {
-        let json = serde_json::json!({
-            "result": {
-                "choice": "Dotted Option"
-            }
-        });
-
-        let choice = super::parse_system_one_choice(&json, Some("result.choice")).unwrap();
-        assert_eq!(choice, "Dotted Option");
+        assert_eq!(candidates[1].kind(), "url");
+        assert_eq!(candidates[1].url(), Some("https://example.com/b"));
     }
 }

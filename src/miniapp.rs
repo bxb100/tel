@@ -32,7 +32,7 @@ fn parse_miniapp_link(url: &str) -> Option<MiniappLink> {
     })
 }
 
-pub(super) async fn resolve_url_if_miniapp(client: &Client, url: &str) -> Result<String> {
+pub async fn resolve_url_if_miniapp(client: &Client, url: &str) -> Result<String> {
     let Some(link) = parse_miniapp_link(url) else {
         return Ok(url.to_string()); // 不是 miniapp 链接，原样返回
     };

@@ -1,7 +1,11 @@
 /target
+/native
+/node_modules
 .tel/
 session.db
 session
+tasks.ts
+tasks.js
 tasks.toml
 .env
 .alma-snapshots
