@@ -2,9 +2,13 @@
 // Run directly: `bun doc/examples/basic.ts --session-path <session.sqlite>`
 // Bundle:       `bun build doc/examples/basic.ts --target=bun --outfile dist/tasks.js`
 
-import { run } from "tel";
+import { Operator } from "tel";
 
-await run([
+const op = Operator.from({
+  session_path: "session.sqlite",
+});
+
+await op.run([
   {
     name: "daily_checkin",
     chat_id: "123456789",

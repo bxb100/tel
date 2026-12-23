@@ -1,5 +1,4 @@
 import type { ClickResult, TelegramChat, WebViewResult } from "../native.ts";
-import { browserless, type BrowserlessOptions } from "./browserless.ts";
 
 export type WebViewSource = string | ClickResult | WebViewResult;
 
@@ -75,15 +74,6 @@ export interface WebViewKeepAliveOptions {
   /** Explicit bot username when calling in a non-DM chat. */
   bot?: string;
   silent?: boolean;
-}
-
-export interface WebAppBrowserlessOptions extends Omit<BrowserlessOptions, "tg"> {
-  /** Optional `tg` chat handle for MiniApp resolution and `prolongWebView` keep-alive. */
-  tg?: Pick<TelegramChat, "resolveMiniApp" | "prolongWebView">;
-  /** Variable name to bind the WebApp URL to (defaults to `"url"`). */
-  urlVariable?: string;
-  /** Keep-alive configuration when `queryId` and `tg` are present; set `false` to disable. */
-  keepAlive?: boolean | WebViewKeepAliveOptions;
 }
 
 /**
@@ -357,43 +347,10 @@ export async function withWebViewKeepAlive<T>(
   }
 }
 
-/**
- * Mode 2 (Dynamic Browser): Launches a WebView/MiniApp URL in Browserless BQL,
- * automatically injecting the signed URL variable (resolving `t.me/<bot>/<app>`
- * MiniApp links when `tg` is provided) and keeping `queryId` alive while running.
- */
-export async function openWebAppInBrowserless<T = Record<string, unknown>>(
-  source: WebViewSource,
-  options: WebAppBrowserlessOptions,
-): Promise<T> {
-  const { url: rawUrl, queryId } = extractWebViewSource(source);
-  const { tg, urlVariable = "url", keepAlive = true, variables, ...rest } = options;
-
-  const resolvedUrl = tg ? await tg.resolveMiniApp(rawUrl) : rawUrl;
-  const mergedVariables = {
-    ...variables,
-    [urlVariable]: resolvedUrl,
-  };
-
-  const runBql = () =>
-    browserless<T>({
-      ...rest,
-      tg,
-      variables: mergedVariables,
-    });
-
-  if (keepAlive !== false && tg && queryId) {
-    const keepAliveOpts = typeof keepAlive === "object" ? keepAlive : {};
-    return await withWebViewKeepAlive(tg, queryId, runBql, keepAliveOpts);
-  }
-
-  return await runBql();
-}
-
 export default {
+  extractWebViewSource,
   parseWebAppUrl,
   createWebAppClient,
   withWebViewKeepAlive,
-  openWebAppInBrowserless,
   WEBVIEW_BRIDGE_INIT_SCRIPT,
 };

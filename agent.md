@@ -1,20 +1,27 @@
 This is a Telegram MTProto API CLI and Bun library built on a **Bun runtime + Rust `napi-rs` host** architecture:
 
 - **Rust native addon (`napi-rs`, loaded via the generated `index.js`)**: owns Telegram MTProto ([grammers](https://codeberg.org/Lonami/grammers)) and SQLite session storage (`rusqlite`).
-- **Bun TypeScript library & CLI (`js/`)**: provides a self-running `run([...])` entrypoint (directly runnable via `bun tasks.ts` or bundled into a single `tasks.js` with `bun build`), plus built-in plugins (`tgsign/browserless`, `tgsign/jev`, `tgsign/llm`, `tgsign/webview`; `"tel"` / `"tel/*"` aliases are also supported in `@tgsign/create` projects, inside this repo, and under `tgsign run`).
+- **Bun TypeScript library & CLI (`js/`)**: provides the explicit `Operator.from(config).run(tasks)` entrypoint (directly runnable via `bun tasks.ts` or bundled into a single `tasks.js` with `bun build`), plus built-in callable plugins (`tgsign/browserless`, `tgsign/jev`, `tgsign/llm`, `tgsign/webview`; `"tel"` / `"tel/*"` aliases are also supported in `@tgsign/create` projects, inside this repo, and under `tgsign run`).
 
-app_id: `9911045`
-api_hash: `45ae393448c97ddbd6c74d02b31ea024`
+default `apiId`: `9911045`
+default `apiHash`: `45ae393448c97ddbd6c74d02b31ea024`
 
-## Configuration (`tasks.ts`) — Direct Run & Bundle
+## Configuration (`tasks.ts`) — `Operator.from(config).run(tasks)`
 
-Write `tasks.ts` with `await run([...])` from `"tgsign"` (or `"tel"` in `@tgsign/create` projects):
+Write `tasks.ts` with `Operator.from(config).run([...])` from `"tgsign"` (or `"tel"` in `@tgsign/create` projects). `session_path` is required on `config`, and only plugins explicitly provided in `config` are instantiated on `op`, `op.host`, and task `host` with full TypeScript type narrowing:
 
 ```ts
-import { run } from "tgsign";
-import { createWebAppClient, openWebAppInBrowserless } from "tgsign/webview";
+import { Operator } from "tgsign";
+import { createWebAppClient } from "tgsign/webview";
 
-await run([
+const op = Operator.from({
+    session_path: "session.sqlite",
+    browserless: {
+        token: "YOUR_BROWSERLESS_TOKEN",
+    },
+});
+
+await op.run([
     {
         name: "web_checkin",
         chat_id: "123456789", // optional if chat_name is set
@@ -29,9 +36,7 @@ await run([
             await api.json("/api/checkin", { method: "POST" });
 
             // Mode 2: Dynamic webpage via Browserless (auto MiniApp resolve + queryId keep-alive)
-            await openWebAppInBrowserless(btn, {
-                tg,
-                token: host.env("BROWSERLESS_TOKEN"),
+            await host.browserless.openWebApp(btn, {
                 operationName: "Go",
                 query: "mutation Go($url: String!) { goto(url: $url) { status } }",
             });
@@ -61,10 +66,10 @@ bun dist/tasks.js --session-path session.sqlite
 
 Run via `tgsign` (installed from npm) or `bun run js/cli.ts`:
 
-- `tgsign login` — Log in interactively and store session metadata (`session.db` + `.tel/sessions/*.sqlite`).
-- `tgsign logout` — Log out and remove stored session files and metadata.
-- `tgsign config --validate [tasks.ts]` (`-v`) — Validate either self-running `await run([...])` or `export default` task files.
-- `tgsign run [--config tasks.ts] [--user <id>] [--session-path <path>] [--task <name>]` — Run unbundled task files via `Bun.build` loader.
+- `tgsign login [--api-id <id>] [--api-hash <hash>] [--native-path <path>]` — Log in interactively and store session metadata (`session.db` + `.tel/sessions/*.sqlite`).
+- `tgsign logout [--native-path <path>]` — Log out and remove stored session files and metadata.
+- `tgsign config --validate [tasks.ts] [--github-token <token>]` (`-v`) — Validate either `Operator.from(config).run([...])` or `export default` task files.
+- `tgsign run [--config tasks.ts] [--user <id>] [--session-path <path>] [--task <name>] [--api-id <id>] [--api-hash <hash>] [--github-token <token>] [--native-path <path>]` — Run unbundled task files via `Bun.build` loader.
 
 ### Host APIs (Rust `napi-rs` -> `tg`)
 
@@ -82,12 +87,12 @@ Run via `tgsign` (installed from npm) or `bun run js/cli.ts`:
 
 ### Built-in Modules
 
-- `tgsign` (alias `tel`): `run`, `runTasks`, `defineTasks`, `validateTasks`, `login`, `logout`, types, host helpers, and all built-in plugins
-- `tgsign/host`: `{ env, sleep, randomDelay, fetch, log }`
-- `tgsign/browserless`: `browserless(options)`
-- `tgsign/jev`: `jevClick(tg, options)`
-- `tgsign/llm`: `llmAction(tg, promptOrOptions)`
-- `tgsign/webview`: `parseWebAppUrl`, `createWebAppClient`, `openWebAppInBrowserless`, `withWebViewKeepAlive`, `WEBVIEW_BRIDGE_INIT_SCRIPT`
+- `tgsign` (alias `tel`): `Operator`, `defineTasks`, `validateTasks`, `login`, `logout`, types, host helpers, and all built-in plugin factories
+- `tgsign/host`: `{ createHost, bindHost, sleep, randomDelay, fetch, log }`
+- `tgsign/browserless`: `createBrowserless(config)`, `openWebAppInBrowserless(source, options)`, `appendToken`
+- `tgsign/jev`: `createJev(config)` (returns callable `JevFn` or `BoundJevFn` when `tg` is passed)
+- `tgsign/llm`: `createLlm(config)` (returns callable `LlmFn` or `BoundLlmFn` when `tg` is passed)
+- `tgsign/webview`: `parseWebAppUrl`, `createWebAppClient`, `withWebViewKeepAlive`, `WEBVIEW_BRIDGE_INIT_SCRIPT`
 
 ## Code Generator (`vp create @tgsign`)
 
@@ -116,10 +121,10 @@ vp create @tgsign --no-interactive -- \
 Feature-focused self-running examples live in `doc/examples/`:
 
 - `doc/examples/basic.ts`: `sendText`, `sendDice`, `click`, `delay`
-- `doc/examples/browserless.ts`: Inline WebView / MiniApp + Browserless session reuse (`reconnect`) & `queryId` keep-alive
+- `doc/examples/browserless.ts`: Inline WebView / MiniApp + `host.browserless.openWebApp` & `reconnect` session reuse
 - `doc/examples/webview-api.ts`: Direct WebApp backend API auth via `#tgWebAppData` (`createWebAppClient`)
-- `doc/examples/jev.ts`: System One / JEV smart inline button selection (`jevClick`)
-- `doc/examples/llm.ts`: OpenAI-compatible LLM tool calling (`llmAction`)
+- `doc/examples/jev.ts`: System One / JEV smart inline button selection (`host.jev`)
+- `doc/examples/llm.ts`: OpenAI-compatible LLM tool calling (`host.llm`)
 
 ## GitHub Actions Usage
 

@@ -18,7 +18,7 @@ use crate::telegram::click::{
     ClickOutcome, DEFAULT_CLICK_WAIT, InlineCandidate, extract_inline_buttons,
 };
 use crate::telegram::webview::{WebViewLaunch, WebViewOptions};
-use crate::telegram::{AuthOutcome, DICE_EMOTICONS, TelegramConnection};
+use crate::telegram::{AuthOutcome, DICE_EMOTICONS, TelegramConfig, TelegramConnection};
 
 fn to_napi_err(err: impl std::fmt::Display) -> Error {
     Error::from_reason(format!("{err:#}"))
@@ -231,6 +231,30 @@ pub struct NativeLoginToken {
     token: Mutex<Option<LoginToken>>,
 }
 
+#[napi(object)]
+#[derive(Default)]
+pub struct TelegramClientConfig {
+    pub api_id: Option<i32>,
+    pub api_hash: Option<String>,
+}
+
+impl From<Option<TelegramClientConfig>> for TelegramConfig {
+    fn from(opts: Option<TelegramClientConfig>) -> Self {
+        let defaults = Self::default();
+        let Some(opts) = opts else {
+            return defaults;
+        };
+        Self {
+            api_id: opts.api_id.unwrap_or(defaults.api_id),
+            api_hash: opts
+                .api_hash
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or(defaults.api_hash),
+        }
+    }
+}
+
 #[napi]
 pub struct NativeTelegramClient {
     connection: Arc<TelegramConnection>,
@@ -240,8 +264,8 @@ pub struct NativeTelegramClient {
 #[napi]
 impl NativeTelegramClient {
     #[napi(factory)]
-    pub async fn open(session_path: String) -> Result<Self> {
-        let connection = TelegramConnection::open(&session_path)
+    pub async fn open(session_path: String, config: Option<TelegramClientConfig>) -> Result<Self> {
+        let connection = TelegramConnection::open(&session_path, config.into())
             .await
             .map_err(to_napi_err)?;
         Ok(Self {

@@ -7,14 +7,12 @@ import {
   DEFAULT_GITHUB_REPO,
   MAIN_NPM_PACKAGE,
   PRESETS,
-  renderEnvExample,
   renderPackageJson,
   renderTaskConfig,
   renderTsConfig,
   resolveTelDependency,
   TEL_REPO_ROOT,
   toPackageName,
-  type TelPreset,
 } from "../generators/template/src/template.ts";
 import { loadConfig } from "../js/runner.ts";
 
@@ -48,23 +46,6 @@ describe("generator template", () => {
       }
     });
   }
-
-  test("renders preset-specific .env.example files", () => {
-    const expected: Record<TelPreset, string[]> = {
-      basic: ["SESSION_PATH="],
-      browserless: ["SESSION_PATH=", "BROWSERLESS_TOKEN="],
-      "webview-api": ["SESSION_PATH="],
-      jev: ["SESSION_PATH=", "JEV_API_KEY="],
-      llm: ["SESSION_PATH=", "OPENAI_API_KEY=", "OPENAI_MODEL="],
-    };
-
-    for (const [preset, tokens] of Object.entries(expected)) {
-      const envText = renderEnvExample(preset as TelPreset);
-      for (const token of tokens) {
-        expect(envText).toContain(token);
-      }
-    }
-  });
 
   test("normalizes package names and resolves tel dependency sources", () => {
     expect(toPackageName("Daily Checkin")).toBe("daily-checkin");
@@ -148,7 +129,7 @@ describe("generator template", () => {
       expect(existsSync(join(outDir, "package.json"))).toBe(true);
       expect(existsSync(join(outDir, "tsconfig.json"))).toBe(true);
       expect(existsSync(join(outDir, ".gitignore"))).toBe(true);
-      expect(existsSync(join(outDir, ".env.example"))).toBe(true);
+      expect(existsSync(join(outDir, ".env.example"))).toBe(false);
       expect(existsSync(join(outDir, ".tel-generator.json"))).toBe(true);
 
       const generatedPkg = JSON.parse(readFileSync(join(outDir, "package.json"), "utf8")) as {
@@ -195,7 +176,7 @@ describe("generator template", () => {
             "--name",
             "standalone_webview",
             "--preset",
-            "webview-api",
+            "browserless",
             "--tel-source",
             "local",
             "--skip-requests",
@@ -244,7 +225,6 @@ describe("generator template", () => {
         writeFileSync(join(outDir, "index.js"), 'throw new Error("loaded decoy project index.js");\n', "utf8");
         const runBundle = Bun.spawnSync(["bun", "dist/tasks.js", "--user", "999999999"], {
           cwd: outDir,
-          env: { ...process.env, SESSION_PATH: "" },
           stdout: "pipe",
           stderr: "pipe",
         });

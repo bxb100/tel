@@ -1,5 +1,14 @@
-export type { HostContext } from "./host.ts";
-export { createHost, env, log, randomDelay, sleep } from "./host.ts";
+export type {
+  BaseHostContext,
+  BoundPluginsFor,
+  HostContext,
+  HostPluginConfig,
+  HostPluginMap,
+  StrictShape,
+  UnboundHostContext,
+  UnboundPluginsFor,
+} from "./host.ts";
+export { bindHost, createHost, log, randomDelay, sleep } from "./host.ts";
 export type {
   ClickButtonOptions,
   ClickOptions,
@@ -7,6 +16,7 @@ export type {
   InlineButtonInfo,
   InlineKeyboardInfo,
   LoggedInUser,
+  NativeBindingOptions,
   NativeTelegramClient,
   ProlongWebViewOptions,
   RequestWebViewOptions,
@@ -14,23 +24,49 @@ export type {
   SentMessage,
   SessionRecord,
   TelegramChat,
+  TelegramClientConfig,
   WaitKeyboardOptions,
   WebViewBotOptions,
   WebViewOptions,
   WebViewResult,
 } from "./native.ts";
-export { appendToken, browserless, type BrowserlessOptions } from "./plugins/browserless.ts";
-export { jevClick, resolveJsonPath, type JevClickOptions, type JevClickResult } from "./plugins/jev.ts";
-export { llmAction, type LlmActionOptions, type LlmActionResult } from "./plugins/llm.ts";
+export {
+  appendToken,
+  createBrowserless,
+  openWebAppInBrowserless,
+  type BrowserlessConfig,
+  type BrowserlessFn,
+  type BrowserlessQueryOptions,
+  type BrowserlessTg,
+  type WebAppBrowserlessOptions,
+  type WebAppOpenOptions,
+} from "./plugins/browserless.ts";
+export {
+  createJev,
+  resolveJsonPath,
+  type BoundJevFn,
+  type JevClickOptions,
+  type JevClickResult,
+  type JevConfig,
+  type JevFn,
+  type JevTg,
+} from "./plugins/jev.ts";
+export {
+  createLlm,
+  type BoundLlmFn,
+  type LlmActionOptions,
+  type LlmActionResult,
+  type LlmConfig,
+  type LlmFn,
+  type LlmTg,
+} from "./plugins/llm.ts";
 export {
   createWebAppClient,
   extractWebViewSource,
-  openWebAppInBrowserless,
   parseWebAppUrl,
   WEBVIEW_BRIDGE_INIT_SCRIPT,
   withWebViewKeepAlive,
   type ParsedWebAppUrl,
-  type WebAppBrowserlessOptions,
   type WebAppClient,
   type WebAppClientOptions,
   type WebAppFetchInit,
@@ -42,13 +78,15 @@ export {
   defineTasks,
   login,
   logout,
+  Operator,
   resolveSessionPath,
-  run,
-  runTasks,
   selectTasks,
   validateTasks,
-  type CliRunOptions,
-  type RunOptions,
+  type ConfiguredOperator,
+  type LoginOptions,
+  type LogoutOptions,
+  type OperatorConfig,
+  type OperatorRunOverrides,
   type TelTask,
   type ValidatedTask,
 } from "./run.ts";

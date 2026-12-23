@@ -1,6 +1,6 @@
 # @tgsign/create Generator
 
-Vite+ code generator (powered by Bingo) for quickly scaffolding self-running `tel` TypeScript task projects (`package.json`, `tsconfig.json`, `tasks.ts`, `.env.example`, `.gitignore`).
+Vite+ code generator (powered by Bingo) for quickly scaffolding self-running `tel` TypeScript task projects (`package.json`, `tsconfig.json`, `tasks.ts`, `.gitignore`).
 
 ## Usage
 
@@ -38,14 +38,14 @@ Generated projects include `package.json` (with `tel` and `@types/bun`) and `tsc
 
 - `local` (default inside this repository): `file:` dependency pointing to this local repository
 - `npm` (default when installed from npm): `npm:tgsign@^<version>` (installs prebuilt `@tgsign/lib-<platform-arch-abi>` native addons automatically)
-- `github`: `github:bxb100/tel` (tracks TypeScript sources from Git; useful for `--validate` / type-checking or with a local build via `TEL_NATIVE_PATH`)
+- `github`: `github:bxb100/tel` (tracks TypeScript sources from Git; useful for `--validate` / type-checking or with a local build via `--native-path`)
 - `github:<owner>/<repo>[#ref]`: explicit GitHub repository / branch / tag (same Git source semantics as `github`)
 - `file:<path>` or relative/absolute path (e.g. `../tel`): normalized to `file:<path>`
 - Semver range / dist-tag (e.g. `^0.1.0`, `latest`): resolved to `npm:tgsign@<spec>`
 
 ### Run or Bundle
 
-Generated `tasks.ts` files call `await run([...])` directly, so they can be executed directly or bundled into a single JS file without an external runner CLI (only the native addon stays external, resolved from `@tgsign/lib-<platform-arch-abi>`):
+Generated `tasks.ts` files call `await Operator.from({ session_path, ... }).run([...])` directly, so they can be executed directly or bundled into a single JS file without an external runner CLI (only the native addon stays external, resolved from `@tgsign/lib-<platform-arch-abi>`):
 
 ```bash
 # Install `tel` and `@types/bun` for IDE types and local execution
@@ -67,7 +67,7 @@ bun dist/tasks.js --session-path session.sqlite
 ### Presets
 
 - `basic`: `sendText` + `click`
-- `browserless`: Inline WebView / MiniApp + `openWebAppInBrowserless` + `reconnect` session reuse
+- `browserless`: Inline WebView / MiniApp + `host.browserless.openWebApp` + `reconnect` session reuse
 - `webview-api`: Inline WebView / MiniApp + `createWebAppClient` direct API auth (no browser)
-- `jev`: System One / JEV smart inline button selection (`jevClick`)
-- `llm`: OpenAI-compatible LLM tool calling (`llmAction`)
+- `jev`: System One / JEV smart inline button selection (`host.jev`)
+- `llm`: OpenAI-compatible LLM tool calling (`host.llm`)

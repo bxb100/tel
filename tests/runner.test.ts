@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { expandGithubSpecifier } from "../js/loader.ts";
-import { loadNativeAddon } from "../js/native.ts";
-import { loadConfig, selectTasks, validateTasks } from "../js/runner.ts";
+import { loadNativeAddon, resolveNativeBindingPath } from "../js/native.ts";
+import { resolveSessionPath } from "../js/run.ts";
+import { loadConfig, loadConfigWithOptions, selectTasks, validateTasks } from "../js/runner.ts";
 
 describe("native napi-rs addon", () => {
   test("loads the napi-rs binding and exposes Telegram host helpers", () => {
@@ -13,6 +14,18 @@ describe("native napi-rs addon", () => {
     expect(typeof addon.NativeTelegramClient.open).toBe("function");
     expect(typeof addon.listSessions).toBe("function");
     expect(typeof addon.sessionPathForPhone).toBe("function");
+  });
+
+  test("resolveNativeBindingPath ignores TEL_NATIVE_PATH env and honors explicit nativePath", () => {
+    const prev = process.env.TEL_NATIVE_PATH;
+    process.env.TEL_NATIVE_PATH = "/nonexistent/from-env/index.js";
+    try {
+      expect(resolveNativeBindingPath()).toBe(resolve("index.js"));
+      expect(resolveNativeBindingPath({ nativePath: "./custom/binding.js" })).toBe(resolve("./custom/binding.js"));
+    } finally {
+      if (prev === undefined) delete process.env.TEL_NATIVE_PATH;
+      else process.env.TEL_NATIVE_PATH = prev;
+    }
   });
 });
 
@@ -82,6 +95,20 @@ describe("task validation and loader", () => {
     expect(() => selectTasks(tasks, "missing")).toThrow(/task not found/);
   });
 
+  test("resolveSessionPath ignores SESSION_PATH env", () => {
+    const prev = process.env.SESSION_PATH;
+    process.env.SESSION_PATH = "/nonexistent/env-session.sqlite";
+    try {
+      expect(() => resolveSessionPath(999999999)).toThrow(/no stored session for user 999999999/);
+      expect(() => resolveSessionPath(undefined, "/nonexistent/explicit.sqlite")).toThrow(
+        /--session-path must point to an existing/,
+      );
+    } finally {
+      if (prev === undefined) delete process.env.SESSION_PATH;
+      else process.env.SESSION_PATH = prev;
+    }
+  });
+
   test("loads all doc/examples/*.ts cleanly", async () => {
     const files = readdirSync("doc/examples")
       .filter((f) => f.endsWith(".ts"))
@@ -91,6 +118,33 @@ describe("task validation and loader", () => {
     for (const file of files) {
       const tasks = await loadConfig(`doc/examples/${file}`);
       expect(tasks.length).toBeGreaterThanOrEqual(1);
+    }
+  });
+
+  test("loadConfigWithOptions captures tasks and OperatorConfig from Operator.from(config).run()", async () => {
+    const opFile = join(tmpdir(), `tel-capture-op-${Date.now()}-${Math.random().toString(16).slice(2)}.ts`);
+
+    writeFileSync(
+      opFile,
+      `
+      import { Operator } from "${resolve("js/index.ts")}";
+      const op = Operator.from({
+        session_path: "custom.sqlite",
+        browserless: { token: "tok-123" },
+        telegram: { apiId: 42 },
+      });
+      await op.run([{ name: "bql_task", chat_id: "1", async run() {} }]);
+      `,
+    );
+
+    try {
+      const captured = await loadConfigWithOptions(opFile);
+      expect(captured.tasks.map((t) => t.name)).toEqual(["bql_task"]);
+      expect(captured.config?.session_path).toBe("custom.sqlite");
+      expect(captured.config?.browserless?.token).toBe("tok-123");
+      expect(captured.config?.telegram?.apiId).toBe(42);
+    } finally {
+      rmSync(opFile, { force: true });
     }
   });
 
@@ -109,7 +163,7 @@ describe("task validation and loader", () => {
       externalFile,
       `
       import { defineTasks } from "tel";
-      import { browserless } from "tel/browserless";
+      import { createBrowserless } from "tel/browserless";
       import { formatCode } from "http://127.0.0.1:${server.port}/plugin.ts";
 
       export default defineTasks([
@@ -117,7 +171,7 @@ describe("task validation and loader", () => {
           name: "external_ts_task",
           chat_id: "999",
           async run(tg) {
-            void browserless;
+            void createBrowserless;
             await tg.sendText(formatCode("42"));
           },
         },
@@ -151,14 +205,14 @@ describe("task validation and loader", () => {
       externalFile,
       `
       import { defineTasks } from "tgsign";
-      import { browserless } from "tgsign/browserless";
+      import { createBrowserless } from "tgsign/browserless";
 
       export default defineTasks([
         {
           name: "tgsign_alias_task",
           chat_id: "999",
           async run() {
-            void browserless;
+            void createBrowserless;
           },
         },
       ]);
@@ -174,7 +228,7 @@ describe("task validation and loader", () => {
     }
   });
 
-  test("CLI --help reports tgsign commands", () => {
+  test("CLI --help reports tgsign commands and explicit config flags", () => {
     const proc = Bun.spawnSync(["bun", "js/cli.ts", "--help"], {
       stdout: "pipe",
       stderr: "pipe",
@@ -183,5 +237,8 @@ describe("task validation and loader", () => {
     const out = proc.stdout.toString();
     expect(out).toContain("tgsign login");
     expect(out).toContain("tgsign run");
+    expect(out).toContain("--api-id");
+    expect(out).toContain("--github-token");
+    expect(out).toContain("--native-path");
   });
 });

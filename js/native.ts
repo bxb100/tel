@@ -123,8 +123,17 @@ export interface NativeTelegramClient {
   shutdown(): Promise<void>;
 }
 
+export interface TelegramClientConfig {
+  apiId?: number;
+  apiHash?: string;
+}
+
+export interface NativeBindingOptions {
+  nativePath?: string;
+}
+
 export interface NativeTelegramClientStatic {
-  open(sessionPath: string): Promise<NativeTelegramClient>;
+  open(sessionPath: string, config?: TelegramClientConfig): Promise<NativeTelegramClient>;
 }
 
 export interface NativeAddon {
@@ -137,7 +146,7 @@ export interface NativeAddon {
   diceEmoticons(): string[];
 }
 
-let cachedAddon: NativeAddon | undefined;
+const cachedAddons = new Map<string, NativeAddon>();
 
 function isTelPackageRoot(dir: string): boolean {
   const pkgPath = resolve(dir, "package.json");
@@ -155,9 +164,10 @@ function isTelPackageRoot(dir: string): boolean {
   }
 }
 
-export function resolveNativeBindingPath(): string {
-  if (process.env.TEL_NATIVE_PATH) {
-    return resolve(process.env.TEL_NATIVE_PATH);
+export function resolveNativeBindingPath(options?: NativeBindingOptions): string {
+  const explicitPath = options?.nativePath?.trim();
+  if (explicitPath) {
+    return resolve(explicitPath);
   }
 
   // Unbundled source execution (`js/native.ts` inside the `tgsign` / `tel` package)
@@ -184,14 +194,16 @@ export function resolveNativeBindingPath(): string {
   }
 
   throw new Error(
-    "Could not locate tgsign native binding (`tgsign/binding` / `tel/binding`). Install `tgsign` (or `tel`) in node_modules or set TEL_NATIVE_PATH.",
+    "Could not locate tgsign native binding (`tgsign/binding` / `tel/binding`). Install `tgsign` (or `tel`) in node_modules or pass `nativePath` in options.",
   );
 }
 
-export function loadNativeAddon(): NativeAddon {
-  if (!cachedAddon) {
-    const bindingPath = resolveNativeBindingPath();
-    cachedAddon = createRequire(import.meta.url)(bindingPath) as NativeAddon;
+export function loadNativeAddon(options?: NativeBindingOptions): NativeAddon {
+  const bindingPath = resolveNativeBindingPath(options);
+  let addon = cachedAddons.get(bindingPath);
+  if (!addon) {
+    addon = createRequire(import.meta.url)(bindingPath) as NativeAddon;
+    cachedAddons.set(bindingPath, addon);
   }
-  return cachedAddon;
+  return addon;
 }

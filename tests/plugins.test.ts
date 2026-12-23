@@ -1,14 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { appendToken, browserless } from "tel";
-import { jevClick, resolveJsonPath } from "tel/jev.ts";
-import { llmAction } from "tel/llm.ts";
 import {
+  appendToken,
+  bindHost,
+  createBrowserless,
+  createHost,
   createWebAppClient,
   openWebAppInBrowserless,
+  Operator,
   parseWebAppUrl,
   WEBVIEW_BRIDGE_INIT_SCRIPT,
   withWebViewKeepAlive,
 } from "tel";
+import { createJev, resolveJsonPath } from "tel/jev.ts";
+import { createLlm } from "tel/llm.ts";
 
 describe("tel/browserless plugin", () => {
   test("appends token without clobbering existing query params", () => {
@@ -18,7 +22,21 @@ describe("tel/browserless plugin", () => {
     expect(parsed.searchParams.get("token")).toBe("tok &1");
   });
 
-  test("sends BQL mutation, resolves MiniApp vars, and returns data", async () => {
+  test("requires explicit token and ignores process.env.BROWSERLESS_TOKEN", () => {
+    const prev = process.env.BROWSERLESS_TOKEN;
+    process.env.BROWSERLESS_TOKEN = "env-should-be-ignored";
+    try {
+      expect(() => createBrowserless({ token: "" })).toThrow(/token is required/);
+    } finally {
+      if (prev === undefined) {
+        delete process.env.BROWSERLESS_TOKEN;
+      } else {
+        process.env.BROWSERLESS_TOKEN = prev;
+      }
+    }
+  });
+
+  test("sends BQL mutation, resolves MiniApp vars, and supports bind(tg)", async () => {
     let seenUrl = "";
     let seenBody = "";
     const server = Bun.serve({
@@ -31,15 +49,21 @@ describe("tel/browserless plugin", () => {
     });
 
     try {
-      const data = await browserless<{ text: { text: string } }>({
+      const bql = createBrowserless({
         token: "my tok",
         url: `http://127.0.0.1:${server.port}/bql?humanlike=true`,
-        operationName: "Scrape",
-        tg: {
-          async resolveMiniApp(url) {
-            return `${url}?resolved=1`;
-          },
+      });
+      const boundBql = bql.bind({
+        async resolveMiniApp(url) {
+          return `${url}?resolved=1`;
         },
+        async prolongWebView() {
+          return true;
+        },
+      });
+
+      const data = await boundBql<{ text: { text: string } }>({
+        operationName: "Scrape",
         variables: { url: "https://t.me/bot/app" },
         query: "mutation Scrape($url: String!) { text { text } }",
       });
@@ -66,10 +90,12 @@ describe("tel/browserless plugin", () => {
     });
 
     try {
+      const bql = createBrowserless({
+        token: "tok",
+        url: `http://127.0.0.1:${server.port}/bql`,
+      });
       await expect(
-        browserless({
-          token: "tok",
-          url: `http://127.0.0.1:${server.port}/bql`,
+        bql({
           query: "mutation S { status }",
         }),
       ).rejects.toThrow(/session expired/);
@@ -80,6 +106,21 @@ describe("tel/browserless plugin", () => {
 });
 
 describe("tel/jev plugin", () => {
+  test("requires explicit apiKey and ignores env vars", () => {
+    const prevKey = process.env.JEV_API_KEY;
+    const prevTypesafe = process.env.TYPESAFE_API_KEY;
+    process.env.JEV_API_KEY = "ignored";
+    process.env.TYPESAFE_API_KEY = "ignored";
+    try {
+      expect(() => createJev({ apiKey: "  " })).toThrow(/apiKey is required/);
+    } finally {
+      if (prevKey === undefined) delete process.env.JEV_API_KEY;
+      else process.env.JEV_API_KEY = prevKey;
+      if (prevTypesafe === undefined) delete process.env.TYPESAFE_API_KEY;
+      else process.env.TYPESAFE_API_KEY = prevTypesafe;
+    }
+  });
+
   test("resolves JSON Pointer and dotted paths", () => {
     const payload = {
       result: { answers: [{ choice: "Option A" }] },
@@ -89,7 +130,7 @@ describe("tel/jev plugin", () => {
     expect(resolveJsonPath(payload, "$.result.answers[0].choice")).toBe("Option A");
   });
 
-  test("selects and clicks matching inline keyboard button", async () => {
+  test("supports both unbound createJev(cfg)(tg, opts) and bound createJev({ ...cfg, tg })(opts)", async () => {
     const server = Bun.serve({
       port: 0,
       fetch() {
@@ -100,43 +141,53 @@ describe("tel/jev plugin", () => {
     });
 
     const clicked: Array<[number, number]> = [];
-    try {
-      const res = await jevClick(
-        {
-          async waitInlineKeyboard() {
-            return {
-              messageId: 42,
-              text: "Choose one",
-              buttons: [
-                { index: 0, text: "Option A", kind: "callback" },
-                {
-                  index: 1,
-                  text: "Option B",
-                  kind: "url",
-                  url: "https://example.com",
-                },
-              ],
-            };
-          },
-          async clickButton(msgId, index) {
-            clicked.push([msgId, index]);
-            return { kind: "url", value: "https://example.com" };
-          },
-        },
-        {
-          apiKey: "k",
-          baseUrl: `http://127.0.0.1:${server.port}`,
-          instructions: "pick B",
-        },
-      );
+    const fakeTg = {
+      async waitInlineKeyboard() {
+        return {
+          messageId: 42,
+          text: "Choose one",
+          buttons: [
+            { index: 0, text: "Option A", kind: "callback" as const },
+            {
+              index: 1,
+              text: "Option B",
+              kind: "url" as const,
+              url: "https://example.com",
+            },
+          ],
+        };
+      },
+      async clickButton(msgId: number, index: number) {
+        clicked.push([msgId, index]);
+        return { kind: "url" as const, value: "https://example.com" };
+      },
+    };
 
-      expect(res).toEqual({
+    try {
+      const jev = createJev({
+        apiKey: "k",
+        baseUrl: `http://127.0.0.1:${server.port}`,
+      });
+      const res1 = await jev(fakeTg, { instructions: "pick B" });
+
+      const boundJev = createJev({
+        apiKey: "k",
+        baseUrl: `http://127.0.0.1:${server.port}`,
+        tg: fakeTg,
+      });
+      const res2 = await boundJev({ instructions: "pick B" });
+
+      expect(res1).toEqual({
         kind: "url",
         value: "https://example.com",
         choice: "Option B",
         buttonText: "Option B",
       });
-      expect(clicked).toEqual([[42, 1]]);
+      expect(res2).toEqual(res1);
+      expect(clicked).toEqual([
+        [42, 1],
+        [42, 1],
+      ]);
     } finally {
       await server.stop(true);
     }
@@ -144,10 +195,36 @@ describe("tel/jev plugin", () => {
 });
 
 describe("tel/llm plugin", () => {
-  test("dispatches OpenAI tool call to tg.sendText", async () => {
+  test("requires explicit apiKey and model and ignores env vars", () => {
+    const prevKey = process.env.OPENAI_API_KEY;
+    const prevModel = process.env.OPENAI_MODEL;
+    process.env.OPENAI_API_KEY = "ignored";
+    process.env.OPENAI_MODEL = "ignored";
+    try {
+      expect(() => createLlm({ apiKey: "", model: "gpt-test" })).toThrow(/apiKey is required/);
+      expect(() => createLlm({ apiKey: "sk-test", model: " " })).toThrow(/model is required/);
+    } finally {
+      if (prevKey === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = prevKey;
+      if (prevModel === undefined) delete process.env.OPENAI_MODEL;
+      else process.env.OPENAI_MODEL = prevModel;
+    }
+  });
+
+  test("dispatches OpenAI tool call to tg.sendText and jev click", async () => {
+    let callCount = 0;
     const server = Bun.serve({
       port: 0,
-      fetch() {
+      async fetch(req) {
+        const pathname = new URL(req.url).pathname;
+        if (pathname === "/jev") {
+          return Response.json({ answers: { choice: { choice: "Confirm" } } });
+        }
+        callCount++;
+        const toolArgs =
+          callCount === 1
+            ? { action_type: "text", options: { text: "hello from llm" } }
+            : { action_type: "click", options: { jev: true, key: "confirm" } };
         return Response.json({
           choices: [
             {
@@ -155,10 +232,7 @@ describe("tel/llm plugin", () => {
                 tool_calls: [
                   {
                     function: {
-                      arguments: JSON.stringify({
-                        action_type: "text",
-                        options: { text: "hello from llm" },
-                      }),
+                      arguments: JSON.stringify(toolArgs),
                     },
                   },
                 ],
@@ -170,39 +244,193 @@ describe("tel/llm plugin", () => {
     });
 
     const sent: string[] = [];
-    try {
-      const res = await llmAction(
-        {
-          async sendText(text) {
-            sent.push(text);
-            return { id: 7, text };
-          },
-          async sendDice() {
-            throw new Error("unexpected");
-          },
-          async click() {
-            throw new Error("unexpected");
-          },
-          async waitInlineKeyboard() {
-            throw new Error("unexpected");
-          },
-          async clickButton() {
-            throw new Error("unexpected");
-          },
-        },
-        {
-          prompt: "say hi",
-          apiKey: "sk-test",
-          model: "gpt-test",
-          baseUrl: `http://127.0.0.1:${server.port}`,
-        },
-      );
+    const clicked: Array<[number, number]> = [];
+    const fakeTg = {
+      async sendText(text: string) {
+        sent.push(text);
+        return { id: 7, text };
+      },
+      async sendDice() {
+        throw new Error("unexpected");
+      },
+      async click() {
+        throw new Error("unexpected");
+      },
+      async waitInlineKeyboard() {
+        return {
+          messageId: 9,
+          text: "Proceed?",
+          buttons: [{ index: 0, text: "Confirm", kind: "callback" as const }],
+        };
+      },
+      async clickButton(msgId: number, idx: number) {
+        clicked.push([msgId, idx]);
+        return { kind: "answer" as const, value: "confirmed" };
+      },
+    };
 
-      expect(res).toEqual({ id: 7, text: "hello from llm" });
+    try {
+      const llm = createLlm({
+        apiKey: "sk-test",
+        model: "gpt-test",
+        baseUrl: `http://127.0.0.1:${server.port}`,
+        jev: {
+          apiKey: "jev-key",
+          baseUrl: `http://127.0.0.1:${server.port}/jev`,
+        },
+      });
+
+      const res1 = await llm(fakeTg, "say hi");
+      expect(res1).toEqual({ id: 7, text: "hello from llm" });
       expect(sent).toEqual(["hello from llm"]);
+
+      const boundLlm = llm.bind(fakeTg);
+      const res2 = await boundLlm("click confirm");
+      expect(res2).toEqual({
+        kind: "answer",
+        value: "confirmed",
+        choice: "Confirm",
+        buttonText: "Confirm",
+      });
+      expect(clicked).toEqual([[9, 0]]);
     } finally {
       await server.stop(true);
     }
+  });
+});
+
+describe("on-demand host instantiation and TypeScript narrowing", () => {
+  test("createHost instantiates only configured plugins and enforces TS types", async () => {
+    const emptyHost = createHost();
+    expect("browserless" in emptyHost).toBe(false);
+    expect("jev" in emptyHost).toBe(false);
+    expect("llm" in emptyHost).toBe(false);
+
+    // @ts-expect-error browserless was not configured
+    const _noEmptyBql = emptyHost.browserless;
+    // @ts-expect-error jev was not configured
+    const _noEmptyJev = emptyHost.jev;
+    // @ts-expect-error llm was not configured
+    const _noEmptyLlm = emptyHost.llm;
+
+    const bqlHost = createHost({ browserless: { token: "tok" } });
+    expect("browserless" in bqlHost).toBe(true);
+    expect("jev" in bqlHost).toBe(false);
+    expect("llm" in bqlHost).toBe(false);
+    expect(typeof bqlHost.browserless).toBe("function");
+    expect(typeof bqlHost.browserless.openWebApp).toBe("function");
+
+    // @ts-expect-error jev was not configured
+    const _noBqlJev = bqlHost.jev;
+    // @ts-expect-error llm was not configured
+    const _noBqlLlm = bqlHost.llm;
+
+    const fakeTg = {
+      async resolveMiniApp(url: string) {
+        return url;
+      },
+      async prolongWebView() {
+        return true;
+      },
+      async waitInlineKeyboard() {
+        return { messageId: 1, text: "hi", buttons: [] };
+      },
+      async clickButton() {
+        return { kind: "answer" as const, value: "ok" };
+      },
+      async sendText(text: string) {
+        return { id: 1, text };
+      },
+      async sendDice() {
+        return { id: 1, emoticon: "🎲" };
+      },
+      async click() {
+        return { kind: "answer" as const, value: "ok" };
+      },
+    } as never;
+
+    const jevHost = bindHost(createHost({ jev: { apiKey: "k" } }), fakeTg);
+    expect("jev" in jevHost).toBe(true);
+    expect("browserless" in jevHost).toBe(false);
+    expect(typeof jevHost.jev).toBe("function");
+    // @ts-expect-error browserless was not configured
+    const _noJevBql = jevHost.browserless;
+
+    // Unknown plugin key is rejected at compile time
+    // @ts-expect-error unknownPlugin is not a valid HostPluginConfig key
+    createHost({ unknownPlugin: { key: "x" } });
+  });
+
+  test("Operator.from(config) requires session_path, exposes configured plugins, and narrows task host types", async () => {
+    // @ts-expect-error session_path is required
+    expect(() => Operator.from({})).toThrow(/session_path/);
+
+    // @ts-expect-error unknownKey is not a valid OperatorConfig key
+    Operator.from({ session_path: "s.sqlite", unknownKey: 1 });
+
+    const jevOp = Operator.from({
+      session_path: "session.sqlite",
+      validateOnly: true,
+      jev: { apiKey: "k" },
+    });
+    expect(jevOp).toBeInstanceOf(Operator);
+    expect(jevOp.config.session_path).toBe("session.sqlite");
+    expect("jev" in jevOp).toBe(true);
+    expect("browserless" in jevOp).toBe(false);
+    expect("llm" in jevOp).toBe(false);
+    expect(typeof jevOp.jev).toBe("function");
+    expect(typeof jevOp.host.jev).toBe("function");
+
+    // @ts-expect-error browserless was not passed in config
+    const _noOpBql = jevOp.browserless;
+    // @ts-expect-error llm was not passed in config
+    const _noOpLlm = jevOp.llm;
+
+    const validatedJev = await jevOp.run([
+      {
+        name: "jev_only",
+        chat_id: "1",
+        async run(_tg, host) {
+          void host.jev({ instructions: "pick" });
+          // @ts-expect-error browserless was not passed in config
+          const _noRunBql = host.browserless;
+          // @ts-expect-error llm was not passed in config
+          const _noRunLlm = host.llm;
+        },
+      },
+    ]);
+    expect(validatedJev).toHaveLength(1);
+
+    const llmOp = Operator.from({
+      session_path: "session.sqlite",
+      validateOnly: true,
+      llm: { apiKey: "sk", model: "gpt-4o-mini" },
+    });
+    expect(llmOp).toBeInstanceOf(Operator);
+    expect("llm" in llmOp.host).toBe(true);
+    expect("browserless" in llmOp.host).toBe(false);
+    // @ts-expect-error browserless was not configured on Operator
+    const _noLlmOpBql = llmOp.host.browserless;
+
+    const validatedLlm = await llmOp.run([
+      {
+        name: "llm_only",
+        chat_id: "2",
+        async run(_tg, host) {
+          void host.llm("hello");
+          // @ts-expect-error jev was not configured on Operator
+          const _noLlmOpJev = host.jev;
+        },
+      },
+    ]);
+    expect(validatedLlm).toHaveLength(1);
+
+    expect(() =>
+      Operator.from({
+        session_path: "session.sqlite",
+        browserless: { token: "" },
+      }),
+    ).toThrow(/token is required/);
   });
 });
 
@@ -346,7 +574,6 @@ describe("tel/webview plugin", () => {
         json: {},
       });
 
-      // Same-origin URLSearchParams body should keep its native Content-Type
       const formRes = await api.json<{ ok: boolean }>("/api/user/form", {
         method: "POST",
         body: new URLSearchParams({ a: "1" }),
@@ -360,7 +587,6 @@ describe("tel/webview plugin", () => {
       expect(crossOriginHeader).toBeNull();
       expect(crossOriginReferer).toBeNull();
 
-      // Default authHeader client must also NOT leak Authorization on cross-origin requests
       const authApi = createWebAppClient(signed);
       await authApi.fetch(`http://127.0.0.1:${otherServer.port}/ping-auth`);
       expect(crossOriginAuth).toBeNull();
@@ -390,7 +616,7 @@ describe("tel/webview plugin", () => {
     }
   });
 
-  test("Mode 2: openWebAppInBrowserless injects URL and keeps queryId alive", async () => {
+  test("Mode 2: openWebAppInBrowserless and browserless.openWebApp keep queryId alive", async () => {
     let seenBody = "";
     const prolonged: string[] = [];
     const server = Bun.serve({
@@ -403,6 +629,10 @@ describe("tel/webview plugin", () => {
     });
 
     try {
+      const bql = createBrowserless({
+        token: "tok",
+        url: `http://127.0.0.1:${server.port}/bql`,
+      });
       const data = await openWebAppInBrowserless<{ goto: { status: number } }>(
         {
           kind: "webview",
@@ -410,8 +640,7 @@ describe("tel/webview plugin", () => {
           queryId: "123456789012345678",
         },
         {
-          token: "tok",
-          url: `http://127.0.0.1:${server.port}/bql`,
+          browserless: bql,
           operationName: "Checkin",
           query: "mutation Checkin($url: String!) { goto(url: $url) { status } }",
           keepAlive: { intervalMs: 20 },

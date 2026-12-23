@@ -23,6 +23,10 @@ const BUILTIN_MODULES: Record<string, string> = {
 const REMOTE_NAMESPACE = "tel-remote";
 const REMOTE_TIMEOUT_MS = 30_000;
 
+export interface LoaderOptions {
+  githubToken?: string;
+}
+
 const remoteCache = new Map<string, string>();
 
 /**
@@ -67,7 +71,7 @@ function inferLoader(url: string): "ts" | "tsx" | "js" | "jsx" | "json" {
   return "js";
 }
 
-async function fetchRemoteModule(url: string): Promise<string> {
+async function fetchRemoteModule(url: string, options?: LoaderOptions): Promise<string> {
   const cached = remoteCache.get(url);
   if (cached !== undefined) {
     return cached;
@@ -75,11 +79,9 @@ async function fetchRemoteModule(url: string): Promise<string> {
 
   const parsed = new URL(url);
   const headers: Record<string, string> = {};
-  if (
-    (parsed.hostname === "raw.githubusercontent.com" || parsed.hostname === "github.com") &&
-    Bun.env.GITHUB_TOKEN?.trim()
-  ) {
-    headers.Authorization = `Bearer ${Bun.env.GITHUB_TOKEN}`;
+  const token = options?.githubToken?.trim();
+  if ((parsed.hostname === "raw.githubusercontent.com" || parsed.hostname === "github.com") && token) {
+    headers.Authorization = `Bearer ${token}`;
   }
 
   const response = await fetch(url, {
@@ -95,7 +97,7 @@ async function fetchRemoteModule(url: string): Promise<string> {
   return body;
 }
 
-function createTelBundlerPlugin(): Bun.BunPlugin {
+function createTelBundlerPlugin(options?: LoaderOptions): Bun.BunPlugin {
   return {
     name: "tel-module-resolver",
     setup(build) {
@@ -128,7 +130,7 @@ function createTelBundlerPlugin(): Bun.BunPlugin {
       });
 
       build.onLoad({ filter: /.*/, namespace: REMOTE_NAMESPACE }, async (args) => {
-        const contents = await fetchRemoteModule(args.path);
+        const contents = await fetchRemoteModule(args.path, options);
         return {
           contents,
           loader: inferLoader(args.path),
@@ -143,12 +145,12 @@ function createTelBundlerPlugin(): Bun.BunPlugin {
  * `tasks.js` files anywhere on disk can import `tel`, `tel/*`, `https://...`,
  * and `github:...` without requiring `node_modules`, then evaluates it as ESM.
  */
-export async function importConfigModule(fullPath: string): Promise<{ default?: unknown }> {
+export async function importConfigModule(fullPath: string, options?: LoaderOptions): Promise<{ default?: unknown }> {
   const result = await Bun.build({
     entrypoints: [fullPath],
     target: "bun",
     format: "esm",
-    plugins: [createTelBundlerPlugin()],
+    plugins: [createTelBundlerPlugin(options)],
   });
 
   if (!result.success) {

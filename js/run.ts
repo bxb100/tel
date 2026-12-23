@@ -1,48 +1,126 @@
 import { existsSync, rmSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
-import { createHost, sleep, type HostContext } from "./host.ts";
-import { loadNativeAddon, type SessionRecord, type TelegramChat } from "./native.ts";
+import {
+  bindHost,
+  createHost,
+  sleep,
+  type BaseHostContext,
+  type HostContext,
+  type HostPluginConfig,
+  type StrictShape,
+  type UnboundHostContext,
+  type UnboundPluginsFor,
+} from "./host.ts";
+import {
+  loadNativeAddon,
+  type NativeBindingOptions,
+  type SessionRecord,
+  type TelegramChat,
+  type TelegramClientConfig,
+} from "./native.ts";
 
-export interface TelTask {
+export interface TelTask<THost = BaseHostContext> {
   name: string;
   chat_id?: string | number;
   chatId?: string | number;
   chat_name?: string;
   chatName?: string;
   delay?: number;
-  run(tg: TelegramChat, host: HostContext): Promise<void> | void;
+  run(tg: TelegramChat, host: THost): Promise<void> | void;
 }
 
-export interface ValidatedTask {
+export interface ValidatedTask<THost = BaseHostContext> {
   name: string;
   chatId?: string;
   chatName?: string;
   delay?: number;
-  run: TelTask["run"];
+  run: TelTask<THost>["run"];
 }
 
-export interface RunOptions {
+export interface OperatorConfig extends HostPluginConfig, NativeBindingOptions {
+  /** Path to the grammers SQLite session file (required). */
+  session_path: string;
+  /** Optional stored login user id. */
   user?: number;
-  sessionPath?: string;
+  /** Run only one task by name. */
   taskFilter?: string;
-}
-
-export interface CliRunOptions extends RunOptions {
-  /** Override argv to parse (defaults to `process.argv.slice(2)`). */
+  /** Explicit Telegram MTProto API credentials (`apiId`, `apiHash`). */
+  telegram?: TelegramClientConfig;
+  /** Override CLI argv parsed by `op.run(tasks)` (defaults to `process.argv.slice(2)`). */
   argv?: string[];
   /** Validate tasks without connecting to Telegram. */
   validateOnly?: boolean;
 }
 
+export interface OperatorRunOverrides {
+  session_path?: string;
+  user?: number;
+  taskFilter?: string;
+  telegram?: TelegramClientConfig;
+  nativePath?: string;
+  argv?: string[];
+  validateOnly?: boolean;
+}
+
+export type ConfiguredOperator<TConfig extends OperatorConfig> = Operator<TConfig> & UnboundPluginsFor<TConfig>;
+
+export interface LoginOptions extends NativeBindingOptions {
+  telegram?: TelegramClientConfig;
+}
+
+export interface LogoutOptions extends NativeBindingOptions {}
+
+export interface CapturedConfigPayload {
+  tasks: ValidatedTask<never>[];
+  config?: OperatorConfig;
+}
+
+export interface CaptureContext {
+  active: boolean;
+  captured?: CapturedConfigPayload;
+}
+
+export const CAPTURE_CONTEXT_KEY = "__telCaptureContext";
+
+function getCaptureContext(): CaptureContext | undefined {
+  const ctx = (globalThis as Record<string, unknown>)[CAPTURE_CONTEXT_KEY];
+  if (ctx && typeof ctx === "object" && "active" in ctx) {
+    return ctx as CaptureContext;
+  }
+  return undefined;
+}
+
+function extractPluginConfig(options?: HostPluginConfig): HostPluginConfig {
+  const config: HostPluginConfig = {};
+  if (options?.browserless !== undefined) config.browserless = options.browserless;
+  if (options?.jev !== undefined) config.jev = options.jev;
+  if (options?.llm !== undefined) config.llm = options.llm;
+  return config;
+}
+
+function mergeTelegramConfig(
+  base?: TelegramClientConfig,
+  override?: TelegramClientConfig,
+): TelegramClientConfig | undefined {
+  if (!base && !override) return undefined;
+  return {
+    apiId: override?.apiId ?? base?.apiId,
+    apiHash: override?.apiHash ?? base?.apiHash,
+  };
+}
+
 /**
  * Type helper for defining `tel` tasks with full IDE autocomplete.
  */
-export function defineTasks(tasks: TelTask[]): TelTask[] {
+export function defineTasks<THost = BaseHostContext>(tasks: TelTask<THost>[]): TelTask<THost>[] {
   return tasks;
 }
 
-export function validateTasks(exported: unknown, sourceName = "tasks.ts"): ValidatedTask[] {
+export function validateTasks<THost = BaseHostContext>(
+  exported: unknown,
+  sourceName = "tasks.ts",
+): ValidatedTask<THost>[] {
   if (exported == null) {
     throw new Error(`config \`${sourceName}\` must provide a task object or array of tasks`);
   }
@@ -58,7 +136,7 @@ export function validateTasks(exported: unknown, sourceName = "tasks.ts"): Valid
   }
 
   const seenNames = new Set<string>();
-  const tasks: ValidatedTask[] = [];
+  const tasks: ValidatedTask<THost>[] = [];
 
   for (let i = 0; i < rawList.length; i++) {
     const item = rawList[i];
@@ -100,7 +178,7 @@ export function validateTasks(exported: unknown, sourceName = "tasks.ts"): Valid
       chatId,
       chatName,
       delay,
-      run: obj.run.bind(item) as TelTask["run"],
+      run: obj.run.bind(item) as TelTask<THost>["run"],
     });
   }
 
@@ -128,7 +206,10 @@ function parseOptionalId(val: unknown, field: string): string | undefined {
   throw new Error(`field \`${field}\` must be a string or integer`);
 }
 
-export function selectTasks(tasks: ValidatedTask[], taskFilter?: string): ValidatedTask[] {
+export function selectTasks<THost = BaseHostContext>(
+  tasks: ValidatedTask<THost>[],
+  taskFilter?: string,
+): ValidatedTask<THost>[] {
   if (!taskFilter) return tasks;
   const filtered = tasks.filter((t) => t.name === taskFilter);
   if (filtered.length === 0) {
@@ -137,16 +218,16 @@ export function selectTasks(tasks: ValidatedTask[], taskFilter?: string): Valida
   return filtered;
 }
 
-export function resolveSessionPath(user?: number, sessionPath?: string): string {
-  const direct = Bun.env.SESSION_PATH || sessionPath;
-  if (direct) {
-    if (!existsSync(direct)) {
+export function resolveSessionPath(user?: number, sessionPath?: string, nativeOptions?: NativeBindingOptions): string {
+  const trimmed = sessionPath?.trim();
+  if (trimmed) {
+    if (!existsSync(trimmed)) {
       throw new Error("--session-path must point to an existing grammers SQLite session file");
     }
-    return direct;
+    return trimmed;
   }
 
-  const native = loadNativeAddon();
+  const native = loadNativeAddon(nativeOptions);
   if (user !== undefined) {
     const session = native.getSession(user);
     if (!session) {
@@ -175,7 +256,7 @@ function verifyStoredSession(session: SessionRecord): string {
   return session.sessionPath;
 }
 
-async function applyStartDelay(task: ValidatedTask): Promise<void> {
+async function applyStartDelay<THost>(task: ValidatedTask<THost>): Promise<void> {
   if (!task.delay || task.delay <= 0) return;
   const seconds = Math.floor(Math.random() * task.delay) + 1;
   console.debug(`Waiting ${seconds}s before starting task \`${task.name}\``);
@@ -183,99 +264,180 @@ async function applyStartDelay(task: ValidatedTask): Promise<void> {
 }
 
 /**
- * Programmatically validates and executes a task (or list of tasks) against Telegram.
+ * Explicit operator bound to a `session_path` and on-demand plugin configuration.
+ * Only configured plugins are instantiated on `op`, `op.host`, and task `host`.
  */
-export async function runTasks(tasksInput: TelTask | TelTask[], options: RunOptions = {}): Promise<void> {
-  const validated = validateTasks(tasksInput);
-  const tasks = selectTasks(validated, options.taskFilter);
-  const sessionPath = resolveSessionPath(options.user, options.sessionPath);
+export class Operator<TConfig extends OperatorConfig = OperatorConfig> {
+  readonly config: Readonly<TConfig>;
+  readonly host: UnboundHostContext<TConfig>;
 
-  const native = loadNativeAddon();
-  const client = await native.NativeTelegramClient.open(sessionPath);
-  const host = createHost();
-
-  try {
-    const authorized = await client.isAuthorized();
-    if (!authorized) {
-      throw new Error("Telegram session is not authorized");
+  private constructor(config: TConfig) {
+    if (!config || typeof config !== "object") {
+      throw new Error("Operator.from(config) requires a config object");
+    }
+    if (typeof config.session_path !== "string") {
+      throw new Error("Operator.from(config) requires a string `session_path`");
     }
 
-    for (const task of tasks) {
-      try {
-        const tg = await client.resolveChat(task.chatId ?? null, task.chatName ?? null);
-        await applyStartDelay(task);
-        await task.run(tg, host);
-        console.info("✔️ Done!");
-      } catch (err) {
-        console.error(`task ${task.name} failed:`, err instanceof Error ? err.message : err);
+    this.config = Object.freeze({ ...config });
+    this.host = createHost(extractPluginConfig(config)) as UnboundHostContext<TConfig>;
+
+    const hostRecord = this.host as unknown as Record<string, unknown>;
+    for (const key of ["browserless", "jev", "llm"] as const) {
+      if (hostRecord[key] !== undefined) {
+        Object.defineProperty(this, key, {
+          value: hostRecord[key],
+          enumerable: true,
+          configurable: false,
+          writable: false,
+        });
       }
     }
-  } finally {
-    await client.shutdown();
-  }
-}
-
-/**
- * Self-running entrypoint for standalone `tasks.ts` or bundled `tasks.js` scripts.
- *
- * Parses CLI flags (`--session-path`, `--user`, `--task`, `--validate`, `--help`),
- * validates tasks, and executes them directly without requiring an external runner CLI.
- */
-const CAPTURE_KEY = "__telCapturedTasks";
-
-export async function run(tasksInput: TelTask | TelTask[], options: CliRunOptions = {}): Promise<ValidatedTask[]> {
-  const validated = validateTasks(tasksInput);
-
-  if (Bun.env.TEL_CAPTURE_TASKS === "1") {
-    (globalThis as Record<string, unknown>)[CAPTURE_KEY] = validated;
-    return validated;
   }
 
-  const { values } = parseArgs({
-    args: options.argv ?? process.argv.slice(2),
-    options: {
-      validate: { type: "boolean", short: "v", default: false },
-      user: { type: "string" },
-      "session-path": { type: "string" },
-      task: { type: "string" },
-      help: { type: "boolean", short: "h", default: false },
-    },
-    strict: false,
-    allowPositionals: true,
-  });
-
-  if (values.help) {
-    const names = validated.map((t) => `  - ${t.name}`).join("\n");
-    console.log(
-      `Usage: bun tasks.ts [options]\n\nOptions:\n  --session-path <path>  Path to grammers SQLite session file (or SESSION_PATH env)\n  --user <id>            Stored login user id\n  --task <name>          Run only one task by name\n  -v, --validate         Validate tasks without connecting to Telegram\n  -h, --help             Show help\n\nTasks:\n${names}`,
-    );
-    return validated;
+  static from<const TConfig extends OperatorConfig>(
+    config: StrictShape<TConfig, OperatorConfig>,
+  ): ConfiguredOperator<TConfig> {
+    return new Operator(config as TConfig) as unknown as ConfiguredOperator<TConfig>;
   }
 
-  const taskFilter = options.taskFilter ?? (typeof values.task === "string" ? values.task : undefined);
-  const selected = selectTasks(validated, taskFilter);
-
-  if (options.validateOnly || values.validate || Bun.env.TEL_VALIDATE_ONLY === "1") {
-    console.info(`Configuration is valid (${selected.length} task(s)).`);
-    return selected;
+  defineTasks(tasks: TelTask<HostContext<TConfig>>[]): TelTask<HostContext<TConfig>>[] {
+    return tasks;
   }
 
-  let user = options.user;
-  if (user === undefined && typeof values.user === "string") {
-    user = Number(values.user);
-    if (!Number.isInteger(user)) {
-      throw new Error(`--user must be an integer, got: ${values.user}`);
+  async runTasks(
+    tasksInput: TelTask<HostContext<TConfig>> | TelTask<HostContext<TConfig>>[],
+    overrides: OperatorRunOverrides = {},
+  ): Promise<void> {
+    const validated = validateTasks<HostContext<TConfig>>(tasksInput);
+    const taskFilter = overrides.taskFilter ?? this.config.taskFilter;
+    const tasks = selectTasks(validated, taskFilter);
+
+    const effectiveUser = overrides.user ?? this.config.user;
+    const effectiveSessionPath =
+      overrides.session_path ?? (overrides.user !== undefined ? undefined : this.config.session_path);
+    const nativeOptions: NativeBindingOptions = {
+      nativePath: overrides.nativePath ?? this.config.nativePath,
+    };
+    const sessionPath = resolveSessionPath(effectiveUser, effectiveSessionPath, nativeOptions);
+
+    const native = loadNativeAddon(nativeOptions);
+    const telegramConfig = mergeTelegramConfig(this.config.telegram, overrides.telegram);
+    const client = await native.NativeTelegramClient.open(sessionPath, telegramConfig);
+
+    try {
+      const authorized = await client.isAuthorized();
+      if (!authorized) {
+        throw new Error("Telegram session is not authorized");
+      }
+
+      for (const task of tasks) {
+        try {
+          const tg = await client.resolveChat(task.chatId ?? null, task.chatName ?? null);
+          await applyStartDelay(task);
+          const taskHost = bindHost(this.host, tg);
+          await task.run(tg, taskHost);
+          console.info("✔️ Done!");
+        } catch (err) {
+          console.error(`task ${task.name} failed:`, err instanceof Error ? err.message : err);
+        }
+      }
+    } finally {
+      await client.shutdown();
     }
   }
 
-  const sessionPath =
-    options.sessionPath ?? (typeof values["session-path"] === "string" ? values["session-path"] : undefined);
+  async run(
+    tasksInput: TelTask<HostContext<TConfig>> | TelTask<HostContext<TConfig>>[],
+    overrides: OperatorRunOverrides = {},
+  ): Promise<ValidatedTask<HostContext<TConfig>>[]> {
+    const validated = validateTasks<HostContext<TConfig>>(tasksInput);
 
-  await runTasks(validated, { user, sessionPath, taskFilter });
-  return selected;
+    const captureCtx = getCaptureContext();
+    if (captureCtx?.active) {
+      captureCtx.captured = {
+        tasks: validated as ValidatedTask<never>[],
+        config: this.config,
+      };
+      return validated;
+    }
+
+    const { values } = parseArgs({
+      args: overrides.argv ?? this.config.argv ?? process.argv.slice(2),
+      options: {
+        validate: { type: "boolean", short: "v", default: false },
+        user: { type: "string" },
+        "session-path": { type: "string" },
+        task: { type: "string" },
+        "api-id": { type: "string" },
+        "api-hash": { type: "string" },
+        "native-path": { type: "string" },
+        help: { type: "boolean", short: "h", default: false },
+      },
+      strict: false,
+      allowPositionals: true,
+    });
+
+    if (values.help) {
+      const names = validated.map((t) => `  - ${t.name}`).join("\n");
+      console.log(
+        `Usage: bun tasks.ts [options]\n\nOptions:\n  --session-path <path>  Path to grammers SQLite session file\n  --user <id>            Stored login user id\n  --task <name>          Run only one task by name\n  --api-id <id>          Override Telegram API ID\n  --api-hash <hash>      Override Telegram API hash\n  --native-path <path>   Path to native binding loader\n  -v, --validate         Validate tasks without connecting to Telegram\n  -h, --help             Show help\n\nTasks:\n${names}`,
+      );
+      return validated;
+    }
+
+    const taskFilter =
+      (typeof values.task === "string" ? values.task : undefined) ?? overrides.taskFilter ?? this.config.taskFilter;
+    const selected = selectTasks(validated, taskFilter);
+
+    if (overrides.validateOnly || this.config.validateOnly || values.validate) {
+      console.info(`Configuration is valid (${selected.length} task(s)).`);
+      return selected;
+    }
+
+    let cliUser: number | undefined;
+    if (typeof values.user === "string") {
+      cliUser = Number(values.user);
+      if (!Number.isInteger(cliUser)) {
+        throw new Error(`--user must be an integer, got: ${values.user}`);
+      }
+    }
+
+    let cliApiId: number | undefined;
+    if (typeof values["api-id"] === "string") {
+      cliApiId = Number(values["api-id"]);
+      if (!Number.isInteger(cliApiId) || cliApiId <= 0) {
+        throw new Error(`--api-id must be a positive integer, got: ${values["api-id"]}`);
+      }
+    }
+
+    const cliApiHash = typeof values["api-hash"] === "string" ? values["api-hash"] : undefined;
+    const cliSessionPath = typeof values["session-path"] === "string" ? values["session-path"] : undefined;
+    const cliNativePath = typeof values["native-path"] === "string" ? values["native-path"] : undefined;
+
+    const mergedOverrides: OperatorRunOverrides = {
+      ...overrides,
+      taskFilter,
+      nativePath: cliNativePath ?? overrides.nativePath,
+      telegram: mergeTelegramConfig(
+        overrides.telegram,
+        cliApiId !== undefined || cliApiHash !== undefined ? { apiId: cliApiId, apiHash: cliApiHash } : undefined,
+      ),
+    };
+
+    if (cliSessionPath !== undefined) {
+      mergedOverrides.session_path = cliSessionPath;
+    } else if (cliUser !== undefined) {
+      mergedOverrides.user = cliUser;
+      mergedOverrides.session_path = "";
+    }
+
+    await this.runTasks(validated as never, mergedOverrides);
+    return selected;
+  }
 }
 
-export async function login(): Promise<void> {
+export async function login(options: LoginOptions = {}): Promise<void> {
   const rl = createInterface({
     input: process.stdin,
     output: process.stdout,
@@ -285,9 +447,9 @@ export async function login(): Promise<void> {
     const phone = (await rl.question("Phone number (e.g., +123456789): ")).trim();
     console.info("Connecting to Telegram...");
 
-    const native = loadNativeAddon();
+    const native = loadNativeAddon({ nativePath: options.nativePath });
     const sessionPath = native.sessionPathForPhone(phone);
-    const client = await native.NativeTelegramClient.open(sessionPath);
+    const client = await native.NativeTelegramClient.open(sessionPath, options.telegram);
 
     try {
       const token = await client.requestLoginCode(phone);
@@ -319,8 +481,8 @@ export async function login(): Promise<void> {
   }
 }
 
-export async function logout(): Promise<void> {
-  const native = loadNativeAddon();
+export async function logout(options: LogoutOptions = {}): Promise<void> {
+  const native = loadNativeAddon({ nativePath: options.nativePath });
   for (const session of native.listSessions()) {
     if (existsSync(session.sessionPath)) {
       rmSync(session.sessionPath);

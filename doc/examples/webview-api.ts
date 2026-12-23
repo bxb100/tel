@@ -2,10 +2,14 @@
 // Parses `#tgWebAppData` (`initData`) from an Inline WebView or Direct Link MiniApp
 // and authenticates directly against the WebApp HTTP API.
 
-import { run } from "tel";
+import { Operator } from "tel";
 import { createWebAppClient } from "tel/webview";
 
-await run([
+const op = Operator.from({
+  session_path: "session.sqlite",
+});
+
+await op.run([
   {
     name: "inline_webview_direct_api",
     chat_id: "123456789",

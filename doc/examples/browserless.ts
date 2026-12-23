@@ -1,11 +1,16 @@
 // Dynamic webpage automation: Inline WebView / MiniApp button + Browserless BQL
 // session reuse (`reconnect`) with automatic `queryId` keep-alive.
 
-import { run } from "tel";
-import { browserless } from "tel/browserless";
-import { openWebAppInBrowserless } from "tel/webview";
+import { Operator } from "tel";
 
-await run([
+const op = Operator.from({
+  session_path: "session.sqlite",
+  browserless: {
+    token: "YOUR_BROWSERLESS_TOKEN",
+  },
+});
+
+await op.run([
   {
     name: "inline_webview_browserless",
     chat_id: "123456789",
@@ -17,16 +22,13 @@ await run([
       // Clicking an InlineButtonType::WebView calls `messages.requestWebView`
       // and returns `{ kind: "webview", value: "<signed URL with #tgWebAppData=...>", queryId }`.
       const btn = await tg.click("📱");
-      const token = host.env("BROWSERLESS_TOKEN");
 
       // Opens the signed WebApp URL in Browserless, automatically resolving
       // Direct Link MiniApps (`t.me/<bot>/<app>`) and keeping `queryId` alive.
-      const page = await openWebAppInBrowserless<{
+      const page = await host.browserless.openWebApp<{
         goto: { status: number };
         reconnect: { browserQLEndpoint: string };
       }>(btn, {
-        tg,
-        token,
         operationName: "Go",
         query: `
           mutation Go($url: String!) {
@@ -41,8 +43,7 @@ await run([
       });
 
       // Reuse the same browser session via `url`.
-      const scrape = await browserless<{ text: { text: string } }>({
-        token,
+      const scrape = await host.browserless<{ text: { text: string } }>({
         url: page.reconnect.browserQLEndpoint,
         operationName: "Scrape",
         query: `

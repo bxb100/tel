@@ -26,7 +26,7 @@ export declare class NativeChat {
 export declare class NativeLoginToken {}
 
 export declare class NativeTelegramClient {
-  static open(sessionPath: string): Promise<NativeTelegramClient>
+  static open(sessionPath: string, config?: TelegramClientConfig | undefined | null): Promise<NativeTelegramClient>
   isAuthorized(): Promise<boolean>
   resolveChat(chatId?: string | undefined | null, chatName?: string | undefined | null): Promise<NativeChat>
   openMiniApp(url: string, options?: JsWebViewOptions | undefined | null): Promise<WebViewResult>
@@ -130,6 +130,11 @@ export interface SessionRecord {
 export interface SignInOutcome {
   status: string
   user?: LoggedInUser
+}
+
+export interface TelegramClientConfig {
+  apiId?: number
+  apiHash?: string
 }
 
 export interface WaitKeyboardOptions {

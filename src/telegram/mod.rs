@@ -1,7 +1,6 @@
 pub mod click;
 pub mod webview;
 
-use std::env;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,6 +27,21 @@ const DEFAULT_API_HASH: &str = "45ae393448c97ddbd6c74d02b31ea024";
 const SESSION_DIR: &str = ".tel/sessions";
 const UPDATE_BUFFER: usize = 64;
 
+#[derive(Debug, Clone)]
+pub struct TelegramConfig {
+    pub api_id: i32,
+    pub api_hash: String,
+}
+
+impl Default for TelegramConfig {
+    fn default() -> Self {
+        Self {
+            api_id: DEFAULT_API_ID,
+            api_hash: DEFAULT_API_HASH.to_string(),
+        }
+    }
+}
+
 pub struct AuthUser {
     pub user_id: i64,
     pub name: String,
@@ -40,6 +54,7 @@ pub enum AuthOutcome {
 
 pub struct TelegramConnection {
     client: Client,
+    api_hash: String,
     updates_tx: broadcast::Sender<Update>,
     updates_task: Mutex<Option<JoinHandle<()>>>,
     handle: SenderPoolFatHandle,
@@ -47,7 +62,15 @@ pub struct TelegramConnection {
 }
 
 impl TelegramConnection {
-    pub async fn open<P: AsRef<Path>>(session_path: P) -> Result<Self> {
+    pub async fn open<P: AsRef<Path>>(session_path: P, config: TelegramConfig) -> Result<Self> {
+        if config.api_id <= 0 {
+            bail!("api_id must be a positive integer");
+        }
+        let api_hash = config.api_hash.trim().to_string();
+        if api_hash.is_empty() {
+            bail!("api_hash cannot be empty");
+        }
+
         let session = Arc::new(RusqliteSession::open(session_path.as_ref()).with_context(
             || {
                 format!(
@@ -60,7 +83,7 @@ impl TelegramConnection {
             runner,
             handle,
             updates,
-        } = SenderPool::new(Arc::clone(&session), api_id()?);
+        } = SenderPool::new(Arc::clone(&session), config.api_id);
         let client = Client::new(handle.clone());
         let runner_task = tokio::spawn(runner.run());
         let mut stream = client
@@ -77,6 +100,7 @@ impl TelegramConnection {
 
         Ok(Self {
             client,
+            api_hash,
             updates_tx,
             updates_task: Mutex::new(Some(updates_task)),
             handle,
@@ -100,7 +124,10 @@ impl TelegramConnection {
     }
 
     pub async fn request_login_code(&self, phone: &str) -> Result<LoginToken> {
-        Ok(self.client.request_login_code(phone, &api_hash()).await?)
+        Ok(self
+            .client
+            .request_login_code(phone, &self.api_hash)
+            .await?)
     }
 
     pub async fn sign_in(&self, token: &LoginToken, code: &str) -> Result<AuthOutcome> {
@@ -245,19 +272,6 @@ impl TelegramConnection {
     ) -> Result<String> {
         let bot = webview::resolve_chat_bot(&self.client, peer, bot_username).await?;
         webview::invoke_web_view_custom_method(&self.client, bot, custom_method, params_json).await
-    }
-}
-
-fn api_hash() -> String {
-    env::var("TG_API_HASH").unwrap_or_else(|_| DEFAULT_API_HASH.to_string())
-}
-
-fn api_id() -> Result<i32> {
-    match env::var("TG_API_ID") {
-        Ok(value) => value
-            .parse::<i32>()
-            .context("TG_API_ID must be a valid i32"),
-        Err(_) => Ok(DEFAULT_API_ID),
     }
 }
 

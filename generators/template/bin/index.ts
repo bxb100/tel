@@ -39,7 +39,7 @@ const cliOptions = {
   directory: { type: "string" },
 } as const;
 
-const EXISTING_FILES = [".tel-generator.json", ".env.example"];
+const EXISTING_FILES = [".tel-generator.json"];
 
 interface ExistingDirectory {
   [name: string]: ExistingDirectory | [string] | undefined;
