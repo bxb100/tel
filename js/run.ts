@@ -47,11 +47,7 @@ export function validateTasks(exported: unknown, sourceName = "tasks.ts"): Valid
     throw new Error(`config \`${sourceName}\` must provide a task object or array of tasks`);
   }
 
-  const rawList = Array.isArray(exported)
-    ? exported
-    : typeof exported === "object"
-      ? [exported]
-      : null;
+  const rawList = Array.isArray(exported) ? exported : typeof exported === "object" ? [exported] : null;
 
   if (!rawList) {
     throw new Error(`config \`${sourceName}\` must provide a task object or an array of tasks`);
@@ -174,9 +170,7 @@ function verifyStoredSession(session: SessionRecord): string {
     throw new Error(`stored session for user ${session.userId} has no session path`);
   }
   if (!existsSync(session.sessionPath)) {
-    throw new Error(
-      `stored session file is missing for user ${session.userId}: ${session.sessionPath}`,
-    );
+    throw new Error(`stored session file is missing for user ${session.userId}: ${session.sessionPath}`);
   }
   return session.sessionPath;
 }
@@ -191,10 +185,7 @@ async function applyStartDelay(task: ValidatedTask): Promise<void> {
 /**
  * Programmatically validates and executes a task (or list of tasks) against Telegram.
  */
-export async function runTasks(
-  tasksInput: TelTask | TelTask[],
-  options: RunOptions = {},
-): Promise<void> {
+export async function runTasks(tasksInput: TelTask | TelTask[], options: RunOptions = {}): Promise<void> {
   const validated = validateTasks(tasksInput);
   const tasks = selectTasks(validated, options.taskFilter);
   const sessionPath = resolveSessionPath(options.user, options.sessionPath);
@@ -232,10 +223,7 @@ export async function runTasks(
  */
 const CAPTURE_KEY = "__telCapturedTasks";
 
-export async function run(
-  tasksInput: TelTask | TelTask[],
-  options: CliRunOptions = {},
-): Promise<ValidatedTask[]> {
+export async function run(tasksInput: TelTask | TelTask[], options: CliRunOptions = {}): Promise<ValidatedTask[]> {
   const validated = validateTasks(tasksInput);
 
   if (Bun.env.TEL_CAPTURE_TASKS === "1") {
@@ -264,8 +252,7 @@ export async function run(
     return validated;
   }
 
-  const taskFilter =
-    options.taskFilter ?? (typeof values.task === "string" ? values.task : undefined);
+  const taskFilter = options.taskFilter ?? (typeof values.task === "string" ? values.task : undefined);
   const selected = selectTasks(validated, taskFilter);
 
   if (options.validateOnly || values.validate || Bun.env.TEL_VALIDATE_ONLY === "1") {
@@ -282,8 +269,7 @@ export async function run(
   }
 
   const sessionPath =
-    options.sessionPath ??
-    (typeof values["session-path"] === "string" ? values["session-path"] : undefined);
+    options.sessionPath ?? (typeof values["session-path"] === "string" ? values["session-path"] : undefined);
 
   await runTasks(validated, { user, sessionPath, taskFilter });
   return selected;

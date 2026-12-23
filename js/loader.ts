@@ -12,6 +12,12 @@ const BUILTIN_MODULES: Record<string, string> = {
   "tel/jev": resolve(JS_ROOT, "plugins", "jev.ts"),
   "tel/llm": resolve(JS_ROOT, "plugins", "llm.ts"),
   "tel/webview": resolve(JS_ROOT, "plugins", "webview.ts"),
+  tgsign: resolve(JS_ROOT, "index.ts"),
+  "tgsign/host": resolve(JS_ROOT, "host.ts"),
+  "tgsign/browserless": resolve(JS_ROOT, "plugins", "browserless.ts"),
+  "tgsign/jev": resolve(JS_ROOT, "plugins", "jev.ts"),
+  "tgsign/llm": resolve(JS_ROOT, "plugins", "llm.ts"),
+  "tgsign/webview": resolve(JS_ROOT, "plugins", "webview.ts"),
 };
 
 const REMOTE_NAMESPACE = "tel-remote";
@@ -46,9 +52,7 @@ export function expandGithubSpecifier(specifier: string): string {
   const filePath = slash2 >= 0 ? pathPart.slice(slash2 + 1) : "";
 
   if (!owner || !repo || !filePath) {
-    throw new Error(
-      `invalid github specifier \`${specifier}\`: expected \`github:owner/repo/path/to/file.ts[@ref]\``,
-    );
+    throw new Error(`invalid github specifier \`${specifier}\`: expected \`github:owner/repo/path/to/file.ts[@ref]\``);
   }
 
   return `https://raw.githubusercontent.com/${owner}/${repo}/${gitRef}/${filePath}`;
@@ -95,8 +99,8 @@ function createTelBundlerPlugin(): Bun.BunPlugin {
   return {
     name: "tel-module-resolver",
     setup(build) {
-      // Built-in `tel` and `tel/*` modules (works for standalone tasks.ts anywhere on disk)
-      build.onResolve({ filter: /^tel(\/.*)?$/ }, (args) => {
+      // Built-in `tel` / `tgsign` modules (works for standalone tasks.ts anywhere on disk)
+      build.onResolve({ filter: /^(?:tel|tgsign)(\/.*)?$/ }, (args) => {
         const target = BUILTIN_MODULES[args.path];
         if (!target) {
           throw new Error(
@@ -158,10 +162,7 @@ export async function importConfigModule(fullPath: string): Promise<{ default?: 
   }
 
   const code = await output.text();
-  const tmpFile = join(
-    tmpdir(),
-    `tel-config-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.mjs`,
-  );
+  const tmpFile = join(tmpdir(), `tel-config-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.mjs`);
   writeFileSync(tmpFile, code, "utf8");
   try {
     return (await import(pathToFileURL(tmpFile).href)) as { default?: unknown };

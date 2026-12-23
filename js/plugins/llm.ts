@@ -19,8 +19,7 @@ export async function llmAction(
   tg: Pick<TelegramChat, "sendText" | "sendDice" | "click" | "waitInlineKeyboard" | "clickButton">,
   promptOrOptions: string | LlmActionOptions,
 ): Promise<LlmActionResult> {
-  const options =
-    typeof promptOrOptions === "string" ? { prompt: promptOrOptions } : promptOrOptions;
+  const options = typeof promptOrOptions === "string" ? { prompt: promptOrOptions } : promptOrOptions;
 
   const prompt = options?.prompt;
   if (!prompt || !prompt.trim()) {

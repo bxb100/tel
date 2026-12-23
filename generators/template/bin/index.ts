@@ -21,6 +21,8 @@ const templateOptions = {
   "button-key": { type: "string" },
   delay: { type: "string" },
   filename: { type: "string" },
+  telSource: { type: "string" },
+  "tel-source": { type: "string" },
 } as const;
 
 const runOptions = {
@@ -67,6 +69,34 @@ function readExistingFiles(directory: string) {
   return files;
 }
 
+const KEBAB_TO_CAMEL_FLAGS: Record<string, string> = {
+  "--chat-id": "--chatId",
+  "--chat-name": "--chatName",
+  "--button-key": "--buttonKey",
+  "--tel-source": "--telSource",
+};
+
+/**
+ * Rewrites kebab-case template flags in `process.argv` to camelCase so both
+ * interactive `runTemplateCli` and non-interactive paths accept either form.
+ */
+function normalizeProcessArgv(): void {
+  for (let i = 2; i < process.argv.length; i++) {
+    const arg = process.argv[i]!;
+    if (arg in KEBAB_TO_CAMEL_FLAGS) {
+      process.argv[i] = KEBAB_TO_CAMEL_FLAGS[arg]!;
+      continue;
+    }
+    const eqIdx = arg.indexOf("=");
+    if (eqIdx > 0) {
+      const flag = arg.slice(0, eqIdx);
+      if (flag in KEBAB_TO_CAMEL_FLAGS) {
+        process.argv[i] = `${KEBAB_TO_CAMEL_FLAGS[flag]!}${arg.slice(eqIdx)}`;
+      }
+    }
+  }
+}
+
 function normalizeTemplateArgs(values: Record<string, unknown>): Record<string, unknown> {
   const normalized: Record<string, unknown> = { ...values };
   if (normalized.chatId === undefined && normalized["chat-id"] !== undefined) {
@@ -78,9 +108,13 @@ function normalizeTemplateArgs(values: Record<string, unknown>): Record<string, 
   if (normalized.buttonKey === undefined && normalized["button-key"] !== undefined) {
     normalized.buttonKey = normalized["button-key"];
   }
+  if (normalized.telSource === undefined && normalized["tel-source"] !== undefined) {
+    normalized.telSource = normalized["tel-source"];
+  }
   delete normalized["chat-id"];
   delete normalized["chat-name"];
   delete normalized["button-key"];
+  delete normalized["tel-source"];
   return normalized;
 }
 
@@ -102,9 +136,7 @@ function parseTemplateOptions(values: Record<string, unknown>) {
   const result = z.object(template.options).safeParse(normalized);
   if (!result.success) {
     const names = [...new Set(result.error.issues.map((issue) => `--${issue.path.join(".")}`))];
-    throw new Error(
-      `Missing or invalid template options: ${names.join(", ")}. Pass them after -- in vp create.`,
-    );
+    throw new Error(`Missing or invalid template options: ${names.join(", ")}. Pass them after -- in vp create.`);
   }
   return result.data;
 }
@@ -120,9 +152,7 @@ async function transition() {
     ...provided
   } = values;
   if (!fs.existsSync(directory)) {
-    throw new Error(
-      `Directory does not exist: ${directory}. Transition mode updates an existing project.`,
-    );
+    throw new Error(`Directory does not exist: ${directory}. Transition mode updates an existing project.`);
   }
   const files = readExistingFiles(directory);
   const prepared = await prepareOptions(template, {
@@ -136,6 +166,7 @@ async function transition() {
     files,
     mode: "transition",
     options: parseTemplateOptions(prepared as Record<string, unknown>),
+    refinements: { targetDirectory: path.resolve(directory) },
     offline,
     skips: { requests: skipRequests, files: skipFiles, scripts: skipScripts },
   });
@@ -143,6 +174,7 @@ async function transition() {
 }
 
 async function main() {
+  normalizeProcessArgv();
   const isHelp = process.argv.includes("--help") || process.argv.includes("--version");
   const mode = readMode();
   if (mode === "transition" && !isHelp) {
@@ -170,6 +202,7 @@ async function main() {
     directory: values.directory,
     mode: "setup",
     options,
+    refinements: { targetDirectory: path.resolve(values.directory) },
     offline: values.offline,
     skips: {
       requests: values["skip-requests"],

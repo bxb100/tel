@@ -1,0 +1,258 @@
+name: Release NodeJS Binding
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+*"
+  pull_request:
+    paths:
+      - ".github/workflows/release_nodejs.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "build.rs"
+      - "src/**"
+      - "js/**"
+      - "package.json"
+      - "generators/template/**"
+  workflow_dispatch:
+    inputs:
+      nodejs-publish-dry-run:
+        description: "Trigger nodejs publish dry run"
+        required: true
+        type: boolean
+        default: false
+      nodejs-publish:
+        description: "Trigger nodejs publish"
+        required: true
+        type: boolean
+        default: false
+
+env:
+  DEBUG: napi:*
+  MACOSX_DEPLOYMENT_TARGET: "10.13"
+
+jobs:
+  build:
+    name: stable - ${{ matrix.settings.target }} - node@24
+    runs-on: ${{ matrix.settings.host }}
+    strategy:
+      fail-fast: false
+      matrix:
+        settings:
+          - os: linux
+            host: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            build: ./node_modules/.bin/napi build --platform --release --target x86_64-unknown-linux-gnu
+          - os: linux
+            host: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            zig: true
+            build: ./node_modules/.bin/napi build --platform --release -x --target x86_64-unknown-linux-musl
+          - os: linux
+            host: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            zig: true
+            build: ./node_modules/.bin/napi build --platform --release -x --target aarch64-unknown-linux-gnu
+          - os: linux
+            host: ubuntu-latest
+            target: aarch64-unknown-linux-musl
+            zig: true
+            build: ./node_modules/.bin/napi build --platform --release -x --target aarch64-unknown-linux-musl
+          - os: windows
+            host: windows-latest
+            target: x86_64-pc-windows-msvc
+            build: ./node_modules/.bin/napi build --platform --release --target x86_64-pc-windows-msvc
+          - os: windows
+            host: windows-latest
+            target: aarch64-pc-windows-msvc
+            build: ./node_modules/.bin/napi build --platform --release --target aarch64-pc-windows-msvc
+          - os: macos
+            host: macos-latest
+            target: x86_64-apple-darwin
+            build: ./node_modules/.bin/napi build --platform --release --target x86_64-apple-darwin
+          - os: macos
+            host: macos-latest
+            target: aarch64-apple-darwin
+            build: ./node_modules/.bin/napi build --platform --release --target aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - name: Setup node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Install Rust
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add ${{ matrix.settings.target }}
+      - name: Setup Zig
+        if: ${{ matrix.settings.zig }}
+        shell: bash
+        run: |
+          ZIG_VERSION=0.14.0
+          case "${RUNNER_OS}-${RUNNER_ARCH}" in
+            Linux-X64) ZIG_TARGET=linux-x86_64 ;;
+            *)
+              echo "unsupported host for Zig: ${RUNNER_OS}-${RUNNER_ARCH}" >&2
+              exit 1
+              ;;
+          esac
+          ZIG_HOME="${RUNNER_TOOL_CACHE}/zig/${ZIG_VERSION}"
+          mkdir -p "${ZIG_HOME}"
+          curl -fsSL "https://ziglang.org/download/${ZIG_VERSION}/zig-${ZIG_TARGET}-${ZIG_VERSION}.tar.xz" \
+            | tar -xJ --strip-components=1 -C "${ZIG_HOME}"
+          echo "${ZIG_HOME}" >> "${GITHUB_PATH}"
+      - name: Install cargo-zigbuild
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        if: ${{ matrix.settings.zig }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          tool: cargo-zigbuild
+      - name: Install dependencies
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Sync package versions from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const version = process.env.GITHUB_REF_NAME.replace(/^v/, "");
+            for (const file of ["package.json", "generators/template/package.json"]) {
+              const pkg = JSON.parse(fs.readFileSync(file, "utf8"));
+              pkg.version = version;
+              fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + "\n");
+            }
+          '
+      - name: Build
+        shell: bash
+        run: ${{ matrix.settings.build }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bindings-${{ matrix.settings.os }}-${{ matrix.settings.target }}
+          path: |
+            *.node
+            index.js
+            index.d.ts
+          if-no-files-found: error
+
+  dry-run:
+    name: Publish Dry Run
+    runs-on: ubuntu-latest
+    needs:
+      - build
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.nodejs-publish-dry-run)
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - name: Setup node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Build generator package
+        shell: bash
+        run: |
+          bun run build:generator
+          node generators/template/dist/index.mjs --help
+      - name: Create npm platform directories
+        run: ./node_modules/.bin/napi create-npm-dirs
+      - name: Download all artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+      - name: Move artifacts
+        run: ./node_modules/.bin/napi artifacts
+      - name: List packages
+        shell: bash
+        run: ls -R ./npm generators/template/dist
+      - name: Publish Dry Run
+        shell: bash
+        run: |
+          ./node_modules/.bin/napi prepublish -t npm --no-gh-release --dry-run
+          npm publish --access public --dry-run --ignore-scripts
+          (cd generators/template && npm publish --access public --dry-run)
+
+  publish:
+    name: Release
+    runs-on: ubuntu-latest
+    needs:
+      - build
+    if: (github.event_name == 'workflow_dispatch' && inputs.nodejs-publish) || startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      id-token: write
+      contents: write
+    environment: release
+
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - name: Setup node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Sync package versions from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const version = process.env.GITHUB_REF_NAME.replace(/^v/, "");
+            for (const file of ["package.json", "generators/template/package.json"]) {
+              const pkg = JSON.parse(fs.readFileSync(file, "utf8"));
+              pkg.version = version;
+              fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + "\n");
+            }
+          '
+
+      - name: Build generator package
+        shell: bash
+        run: |
+          bun run build:generator
+          node generators/template/dist/index.mjs --help
+
+      - name: Create npm platform directories
+        run: ./node_modules/.bin/napi create-npm-dirs
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+
+      - name: Move artifacts
+        run: ./node_modules/.bin/napi artifacts
+
+      - name: List packages
+        shell: bash
+        run: ls -R ./npm generators/template/dist
+
+      - name: Update npm
+        # Trusted publishing requires npm CLI version 11.5.1 or later.
+        run: npm install -g npm@12
+
+      - name: Publish
+        shell: bash
+        # No --provenance flag needed - it's automatic with trusted publishers
+        # https://docs.npmjs.com/trusted-publishers#automatic-provenance-generation
+        run: |
+          if [[ -n "${NPM_TOKEN:-}" ]]; then
+            npm config set //registry.npmjs.org/:_authToken "${NPM_TOKEN}"
+          fi
+          version="$(node -p "require('./package.json').version")"
+          if [[ "${version}" == *-* ]]; then
+            export NPM_CONFIG_TAG=next
+          fi
+          npm publish --access public
+          (cd generators/template && npm publish --access public)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}

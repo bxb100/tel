@@ -10,7 +10,9 @@
     "allowImportingTsExtensions": true,
     "paths": {
       "tel": ["./js/index.ts"],
-      "tel/*": ["./js/plugins/*", "./js/*"]
+      "tel/*": ["./js/plugins/*", "./js/*"],
+      "tgsign": ["./js/index.ts"],
+      "tgsign/*": ["./js/plugins/*", "./js/*"]
     }
   },
   "include": ["js/**/*.ts", "tests/**/*.ts", "doc/**/*.ts"]

@@ -1,6 +1,7 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 export interface SessionRecord {
   userId: number;
@@ -108,11 +109,7 @@ export interface TelegramChat {
   resolveMiniApp(url: string, options?: WebViewOptions): Promise<string>;
   prolongWebView(queryId: string, options?: ProlongWebViewOptions): Promise<boolean>;
   sendWebViewData(buttonText: string, data: string, options?: WebViewBotOptions): Promise<void>;
-  invokeWebViewCustomMethod(
-    customMethod: string,
-    paramsJson: string,
-    options?: WebViewBotOptions,
-  ): Promise<string>;
+  invokeWebViewCustomMethod(customMethod: string, paramsJson: string, options?: WebViewBotOptions): Promise<string>;
 }
 
 export interface NativeTelegramClient {
@@ -142,49 +139,59 @@ export interface NativeAddon {
 
 let cachedAddon: NativeAddon | undefined;
 
-export function resolveNativeAddonPath(): string {
+function isTelPackageRoot(dir: string): boolean {
+  const pkgPath = resolve(dir, "package.json");
+  if (!existsSync(pkgPath)) {
+    return false;
+  }
+  try {
+    const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as {
+      name?: unknown;
+      napi?: { binaryName?: unknown };
+    };
+    return pkg.name === "tgsign" || pkg.name === "tel" || pkg.napi?.binaryName === "tel";
+  } catch {
+    return false;
+  }
+}
+
+export function resolveNativeBindingPath(): string {
   if (process.env.TEL_NATIVE_PATH) {
     return resolve(process.env.TEL_NATIVE_PATH);
   }
 
-  const cwd = process.cwd();
-  const scriptDir = import.meta.dir;
-  const parentDir = resolve(scriptDir, "..");
-  const libName =
-    process.platform === "darwin"
-      ? "libtel.dylib"
-      : process.platform === "win32"
-        ? "tel.dll"
-        : "libtel.so";
+  // Unbundled source execution (`js/native.ts` inside the `tgsign` / `tel` package)
+  const parentDir = resolve(import.meta.dir, "..");
+  const adjacentBinding = resolve(parentDir, "index.js");
+  if (existsSync(adjacentBinding) && isTelPackageRoot(parentDir)) {
+    return adjacentBinding;
+  }
 
-  const candidates = [
-    ...new Set([
-      resolve(cwd, "tel.node"),
-      resolve(cwd, "native", "tel.node"),
-      resolve(scriptDir, "tel.node"),
-      resolve(scriptDir, "native", "tel.node"),
-      resolve(parentDir, "native", "tel.node"),
-      resolve(parentDir, "target", "release", libName),
-      resolve(parentDir, "target", "debug", libName),
-    ]),
-  ];
+  // Bundled execution (`dist/tasks.js` inside a user project): resolve via node_modules
+  const cwdBase = pathToFileURL(resolve(process.cwd(), "__tgsign_resolve__.js")).href;
+  const bases = [import.meta.url, cwdBase];
+  const specifiers = ["tgsign/binding", "tel/binding"];
 
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) {
-      return candidate;
+  for (const base of bases) {
+    const req = createRequire(base);
+    for (const specifier of specifiers) {
+      try {
+        return req.resolve(specifier);
+      } catch {
+        // Try next resolution base/specifier
+      }
     }
   }
 
   throw new Error(
-    `Could not locate tel native addon. Checked:\n${candidates.map((c) => `  - ${c}`).join("\n")}\nRun \`bun run build:native\` or set TEL_NATIVE_PATH.`,
+    "Could not locate tgsign native binding (`tgsign/binding` / `tel/binding`). Install `tgsign` (or `tel`) in node_modules or set TEL_NATIVE_PATH.",
   );
 }
 
 export function loadNativeAddon(): NativeAddon {
   if (!cachedAddon) {
-    const addonPath = resolveNativeAddonPath();
-    const require = createRequire(import.meta.url);
-    cachedAddon = require(addonPath) as NativeAddon;
+    const bindingPath = resolveNativeBindingPath();
+    cachedAddon = createRequire(import.meta.url)(bindingPath) as NativeAddon;
   }
   return cachedAddon;
 }

@@ -67,15 +67,10 @@ export async function jevClick(
   }
 
   const baseUrl =
-    options.baseUrl ??
-    options.base_url ??
-    env("TYPESAFE_BASE_URL") ??
-    env("JEV_BASE_URL") ??
-    DEFAULT_BASE_URL;
+    options.baseUrl ?? options.base_url ?? env("TYPESAFE_BASE_URL") ?? env("JEV_BASE_URL") ?? DEFAULT_BASE_URL;
   const model = options.model ?? env("TYPESAFE_MODEL") ?? env("JEV_MODEL") ?? DEFAULT_MODEL;
   const choicePath = options.choice ?? DEFAULT_CHOICE_PATH;
-  const instructions =
-    options.instructions ?? options.key ?? "Select the appropriate button to click";
+  const instructions = options.instructions ?? options.key ?? "Select the appropriate button to click";
 
   const keyboard = await tg.waitInlineKeyboard({
     timeoutMs: options.timeoutMs,

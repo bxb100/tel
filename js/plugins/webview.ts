@@ -44,12 +44,18 @@ export interface WebAppClientOptions {
   authScheme?: string;
   /** Extra default headers (or a factory receiving the parsed WebApp metadata). */
   headers?: Record<string, string> | ((parsed: ParsedWebAppUrl) => Record<string, string>);
+  /** Persist `Set-Cookie` cookies per client instance for same-origin requests (defaults to `true`). */
+  cookies?: boolean;
+  /** Attach default `Origin` and `Referer` headers matching the WebApp URL (defaults to `true`). */
+  originHeaders?: boolean;
   /** Default request timeout in milliseconds. */
   timeoutMs?: number;
 }
 
 export interface WebAppFetchInit extends RequestInit {
   timeoutMs?: number;
+  /** Optional JSON payload to serialize as `body` with `Content-Type: application/json`. */
+  json?: unknown;
 }
 
 export interface WebAppClient {
@@ -120,12 +126,9 @@ export function parseWebAppUrl(source: WebViewSource): ParsedWebAppUrl {
   const hashRaw = parsedUrl.hash.startsWith("#") ? parsedUrl.hash.slice(1) : parsedUrl.hash;
   const hashParams = new URLSearchParams(hashRaw);
 
-  const initData =
-    hashParams.get("tgWebAppData") ?? parsedUrl.searchParams.get("tgWebAppData") ?? "";
+  const initData = hashParams.get("tgWebAppData") ?? parsedUrl.searchParams.get("tgWebAppData") ?? "";
   if (!initData) {
-    throw new Error(
-      `URL does not contain \`tgWebAppData\` (initData): ${parsedUrl.origin}${parsedUrl.pathname}`,
-    );
+    throw new Error(`URL does not contain \`tgWebAppData\` (initData): ${parsedUrl.origin}${parsedUrl.pathname}`);
   }
 
   const params: Record<string, string> = {};
@@ -169,26 +172,91 @@ export function parseWebAppUrl(source: WebViewSource): ParsedWebAppUrl {
   };
 }
 
+function isExpiredCookieAttribute(attrs: string[]): boolean {
+  for (const attr of attrs) {
+    const trimmed = attr.trim();
+    const eqIdx = trimmed.indexOf("=");
+    if (eqIdx <= 0) continue;
+    const key = trimmed.slice(0, eqIdx).trim().toLowerCase();
+    const val = trimmed.slice(eqIdx + 1).trim();
+    if (key === "max-age") {
+      const seconds = Number(val);
+      if (Number.isFinite(seconds) && seconds <= 0) {
+        return true;
+      }
+    } else if (key === "expires") {
+      const expiresAt = Date.parse(val);
+      if (!Number.isNaN(expiresAt) && expiresAt <= Date.now()) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function storeResponseCookies(jar: Map<string, string>, headers: Headers): void {
+  const setCookies = typeof headers.getSetCookie === "function" ? headers.getSetCookie() : [];
+  for (const raw of setCookies) {
+    const [pair, ...attrs] = raw.split(";");
+    if (!pair) continue;
+    const eqIdx = pair.indexOf("=");
+    if (eqIdx <= 0) continue;
+    const name = pair.slice(0, eqIdx).trim();
+    const value = pair.slice(eqIdx + 1).trim();
+    if (!name) continue;
+    if (isExpiredCookieAttribute(attrs)) {
+      jar.delete(name);
+    } else {
+      jar.set(name, value);
+    }
+  }
+}
+
+function mergeCookieHeader(jar: Map<string, string>, explicitCookie: string | null): string {
+  const merged = new Map(jar);
+  if (explicitCookie) {
+    for (const part of explicitCookie.split(";")) {
+      const eqIdx = part.indexOf("=");
+      if (eqIdx <= 0) continue;
+      const name = part.slice(0, eqIdx).trim();
+      const value = part.slice(eqIdx + 1).trim();
+      if (name) {
+        merged.set(name, value);
+      }
+    }
+  }
+  return Array.from(merged, ([k, v]) => `${k}=${v}`).join("; ");
+}
+
 /**
  * Mode 1 (Direct API): Creates a lightweight HTTP client bound to the WebApp's
  * origin and signed `tgWebAppData` (`initData`), avoiding headless browser overhead.
  */
-export function createWebAppClient(
-  source: WebViewSource,
-  options: WebAppClientOptions = {},
-): WebAppClient {
+export function createWebAppClient(source: WebViewSource, options: WebAppClientOptions = {}): WebAppClient {
   const parsed = parseWebAppUrl(source);
   const baseUrl = options.baseUrl ?? parsed.origin;
+  const clientOrigin = new URL(baseUrl).origin;
   const authHeader = options.authHeader ?? "Authorization";
   const authScheme = options.authScheme ?? "tma";
+  const useCookies = options.cookies ?? true;
+  const useOriginHeaders = options.originHeaders ?? true;
   const defaultTimeoutMs = options.timeoutMs;
+  const cookieJar = new Map<string, string>();
 
-  const extraHeaders =
-    typeof options.headers === "function" ? options.headers(parsed) : (options.headers ?? {});
+  const extraHeaders = typeof options.headers === "function" ? options.headers(parsed) : (options.headers ?? {});
 
-  const buildHeaders = (initHeaders?: HeadersInit): Headers => {
+  const buildHeaders = (
+    targetUrl: URL,
+    isSameOrigin: boolean,
+    initHeaders?: HeadersInit,
+    hasJsonBody = false,
+  ): Headers => {
     const headers = new Headers();
-    if (authHeader) {
+    if (useOriginHeaders && isSameOrigin) {
+      headers.set("Origin", parsed.origin);
+      headers.set("Referer", parsed.baseUrl);
+    }
+    if (authHeader && isSameOrigin) {
       const authValue = authScheme ? `${authScheme} ${parsed.initData}` : parsed.initData;
       headers.set(authHeader, authValue);
     }
@@ -200,36 +268,48 @@ export function createWebAppClient(
         headers.set(k, v);
       }
     }
+    if (useCookies && targetUrl.origin === clientOrigin && cookieJar.size > 0) {
+      headers.set("Cookie", mergeCookieHeader(cookieJar, headers.get("Cookie")));
+    }
+    if (hasJsonBody && !headers.has("Content-Type")) {
+      headers.set("Content-Type", "application/json");
+    }
     return headers;
   };
 
   const webAppFetch = async (pathOrUrl: string, init: WebAppFetchInit = {}): Promise<Response> => {
-    const targetUrl = new URL(pathOrUrl, baseUrl).toString();
-    const { timeoutMs, headers: initHeaders, signal, ...rest } = init;
+    const targetUrl = new URL(pathOrUrl, baseUrl);
+    const isSameOrigin = targetUrl.origin === clientOrigin || targetUrl.origin === parsed.origin;
+    const { timeoutMs, headers: initHeaders, signal, json, body, ...rest } = init;
+    const effectiveBody = json !== undefined ? JSON.stringify(json) : body;
     const effectiveTimeout = timeoutMs ?? defaultTimeoutMs;
     const effectiveSignal =
-      signal ??
-      (effectiveTimeout !== undefined ? AbortSignal.timeout(effectiveTimeout) : undefined);
+      signal ?? (effectiveTimeout !== undefined ? AbortSignal.timeout(effectiveTimeout) : undefined);
 
-    return await fetch(targetUrl, {
+    const response = await fetch(targetUrl.toString(), {
       ...rest,
-      headers: buildHeaders(initHeaders),
+      body: effectiveBody,
+      headers: buildHeaders(targetUrl, isSameOrigin, initHeaders, json !== undefined),
       signal: effectiveSignal,
     });
+    if (useCookies && targetUrl.origin === clientOrigin) {
+      storeResponseCookies(cookieJar, response.headers);
+    }
+    return response;
   };
 
-  const webAppJson = async <T = unknown>(
-    pathOrUrl: string,
-    init: WebAppFetchInit = {},
-  ): Promise<T> => {
+  const webAppJson = async <T = unknown>(pathOrUrl: string, init: WebAppFetchInit = {}): Promise<T> => {
     const headers = new Headers(init.headers);
-    if (init.body !== undefined && !headers.has("Content-Type")) {
+    if ((init.json !== undefined || typeof init.body === "string") && !headers.has("Content-Type")) {
       headers.set("Content-Type", "application/json");
     }
     const response = await webAppFetch(pathOrUrl, { ...init, headers });
     const text = await response.text();
     if (!response.ok) {
       throw new Error(`WebApp API ${pathOrUrl} returned HTTP ${response.status}: ${text}`);
+    }
+    if (response.status === 204 || !text.trim()) {
+      return undefined as T;
     }
     return JSON.parse(text) as T;
   };

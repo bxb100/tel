@@ -7,7 +7,7 @@ import { loadNativeAddon } from "../js/native.ts";
 import { loadConfig, selectTasks, validateTasks } from "../js/runner.ts";
 
 describe("native napi-rs addon", () => {
-  test("loads native/tel.node and exposes Telegram host helpers", () => {
+  test("loads the napi-rs binding and exposes Telegram host helpers", () => {
     const addon = loadNativeAddon();
     expect(addon.diceEmoticons()).toEqual(["🎲", "🏀", "🎯", "⚽", "🎳", "🎰"]);
     expect(typeof addon.NativeTelegramClient.open).toBe("function");
@@ -98,19 +98,13 @@ describe("task validation and loader", () => {
     const server = Bun.serve({
       port: 0,
       fetch() {
-        return new Response(
-          `export function formatCode(code: string): string { return "CODE:" + code; }`,
-          {
-            headers: { "Content-Type": "application/typescript" },
-          },
-        );
+        return new Response(`export function formatCode(code: string): string { return "CODE:" + code; }`, {
+          headers: { "Content-Type": "application/typescript" },
+        });
       },
     });
 
-    const externalFile = join(
-      tmpdir(),
-      `tel-standalone-${Date.now()}-${Math.random().toString(16).slice(2)}.ts`,
-    );
+    const externalFile = join(tmpdir(), `tel-standalone-${Date.now()}-${Math.random().toString(16).slice(2)}.ts`);
     writeFileSync(
       externalFile,
       `
@@ -149,5 +143,45 @@ describe("task validation and loader", () => {
       await server.stop(true);
       rmSync(externalFile, { force: true });
     }
+  });
+
+  test("resolves tgsign and tgsign/* imports identically to tel", async () => {
+    const externalFile = join(tmpdir(), `tgsign-standalone-${Date.now()}-${Math.random().toString(16).slice(2)}.ts`);
+    writeFileSync(
+      externalFile,
+      `
+      import { defineTasks } from "tgsign";
+      import { browserless } from "tgsign/browserless";
+
+      export default defineTasks([
+        {
+          name: "tgsign_alias_task",
+          chat_id: "999",
+          async run() {
+            void browserless;
+          },
+        },
+      ]);
+      `,
+    );
+
+    try {
+      const tasks = await loadConfig(externalFile);
+      expect(tasks).toHaveLength(1);
+      expect(tasks[0]!.name).toBe("tgsign_alias_task");
+    } finally {
+      rmSync(externalFile, { force: true });
+    }
+  });
+
+  test("CLI --help reports tgsign commands", () => {
+    const proc = Bun.spawnSync(["bun", "js/cli.ts", "--help"], {
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(proc.exitCode).toBe(0);
+    const out = proc.stdout.toString();
+    expect(out).toContain("tgsign login");
+    expect(out).toContain("tgsign run");
   });
 });

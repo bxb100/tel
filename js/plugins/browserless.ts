@@ -29,9 +29,7 @@ export function appendToken(baseUrl: string, token: string): string {
   return url.toString();
 }
 
-export async function browserless<T = Record<string, unknown>>(
-  options: BrowserlessOptions,
-): Promise<T> {
+export async function browserless<T = Record<string, unknown>>(options: BrowserlessOptions): Promise<T> {
   if (!options || typeof options !== "object") {
     throw new Error("browserless(options) requires an options object");
   }

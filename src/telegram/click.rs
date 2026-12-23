@@ -1,4 +1,3 @@
-use crate::telegram::TelegramConnection;
 use crate::telegram::webview::{self, WebViewLaunch, WebViewOptions};
 use anyhow::{Result, bail};
 use grammers_client::Client;
@@ -8,6 +7,7 @@ use grammers_client::tl;
 use grammers_client::tl::types::{InlineButtonTypeUrl, InlineButtonTypeWebView};
 use grammers_client::update::Update;
 use std::time::Duration;
+use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Instant, timeout_at};
 use tracing::info;
@@ -61,7 +61,8 @@ impl InlineCandidate {
 
 /// Finds or waits for messages containing an inline keyboard in `peer`.
 pub async fn inline_keyboard_messages(
-    connection: &TelegramConnection,
+    client: &Client,
+    mut updates: broadcast::Receiver<Update>,
     peer: PeerRef,
     previous_message: Option<&Message>,
     key: Option<&str>,
@@ -89,13 +90,12 @@ pub async fn inline_keyboard_messages(
         return Ok(found);
     }
 
-    found.extend(recent_inline_keyboards(&connection.client, peer).await?);
+    found.extend(recent_inline_keyboards(client, peer).await?);
     if ready(&found) {
         return Ok(found);
     }
 
     let deadline = Instant::now() + wait;
-    let mut updates = connection.updates.lock().await;
     loop {
         match timeout_at(deadline, updates.recv()).await {
             Ok(Ok(update)) => {
@@ -122,7 +122,8 @@ pub async fn inline_keyboard_messages(
 
 /// Clicks the first inline keyboard button whose text starts with `key`.
 pub async fn click_by_key(
-    connection: &TelegramConnection,
+    client: &Client,
+    updates: broadcast::Receiver<Update>,
     peer: PeerRef,
     previous_message: Option<&Message>,
     key: &str,
@@ -130,8 +131,8 @@ pub async fn click_by_key(
     webview_options: &WebViewOptions,
 ) -> Result<ClickOutcome> {
     let messages =
-        inline_keyboard_messages(connection, peer, previous_message, Some(key), wait).await?;
-    click_inline_keyboard_key(&connection.client, peer, &messages, key, webview_options).await
+        inline_keyboard_messages(client, updates, peer, previous_message, Some(key), wait).await?;
+    click_inline_keyboard_key(client, peer, &messages, key, webview_options).await
 }
 
 /// Clicks a specific inline button target on `message`.

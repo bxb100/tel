@@ -39,4 +39,26 @@ await run([
       console.info("MiniApp status:", status);
     },
   },
+  {
+    name: "cookie_session_webview_api",
+    chat_id: "123456789",
+    chat_name: "@webapp_bot",
+    async run(tg) {
+      await tg.sendText("/start");
+      const webview = await tg.click("🌐");
+
+      // For backends that exchange `initData` for a session cookie and enforce `Origin`/`Referer`.
+      const api = createWebAppClient(webview, { authHeader: "" });
+      await api.json("/api/auth/telegram", {
+        method: "POST",
+        json: { initData: api.initData },
+      });
+
+      const result = await api.json<{ ok: boolean; message?: string }>("/api/user/checkin", {
+        method: "POST",
+        json: {},
+      });
+      console.info("Check-in response:", result);
+    },
+  },
 ]);

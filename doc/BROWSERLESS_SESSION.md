@@ -1,6 +1,6 @@
 # Browserless Session Reuse
 
-`tel/browserless` is a built-in Bun TypeScript plugin backed by native `fetch`, `URL`, and `AbortSignal.timeout`.
+`tgsign/browserless` (alias `tel/browserless`) is a built-in Bun TypeScript plugin backed by native `fetch`, `URL`, and `AbortSignal.timeout`.
 
 ## Overview
 
@@ -11,47 +11,47 @@
 ## Example
 
 ```ts
-import { run } from "tel";
-import { browserless } from "tel/browserless";
-import { openWebAppInBrowserless } from "tel/webview";
+import { run } from "tgsign";
+import { browserless } from "tgsign/browserless";
+import { openWebAppInBrowserless } from "tgsign/webview";
 
 await run([
-  {
-    name: "verify_flow",
-    chat_id: "123456789",
-    async run(tg, host) {
-      await tg.sendText("/start");
-      const open = await tg.click("📱");
-      const token = host.env("BROWSERLESS_TOKEN");
+    {
+        name: "verify_flow",
+        chat_id: "123456789",
+        async run(tg, host) {
+            await tg.sendText("/start");
+            const open = await tg.click("📱");
+            const token = host.env("BROWSERLESS_TOKEN");
 
-      const go = await openWebAppInBrowserless<{
-        reconnect: { browserQLEndpoint: string };
-      }>(open, {
-        tg,
-        token,
-        operationName: "Go",
-        query: `
+            const go = await openWebAppInBrowserless<{
+                reconnect: { browserQLEndpoint: string };
+            }>(open, {
+                tg,
+                token,
+                operationName: "Go",
+                query: `
           mutation Go($url: String!) {
             goto(url: $url, waitUntil: networkIdle) { status }
             reconnect(timeout: 30000) { browserQLEndpoint }
           }
         `,
-      });
+            });
 
-      const scrape = await browserless<{ text: { text: string } }>({
-        token,
-        url: go.reconnect.browserQLEndpoint,
-        operationName: "Scrape",
-        query: `
+            const scrape = await browserless<{ text: { text: string } }>({
+                token,
+                url: go.reconnect.browserQLEndpoint,
+                operationName: "Scrape",
+                query: `
           mutation Scrape {
             text(selector: ".verify-code") { text }
           }
         `,
-      });
+            });
 
-      await tg.sendText(`验证码是 ${scrape.text.text}`);
+            await tg.sendText(`验证码是 ${scrape.text.text}`);
+        },
     },
-  },
 ]);
 ```
 

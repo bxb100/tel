@@ -4,9 +4,9 @@ export default defineConfig({
   create: {
     templates: [
       {
-        name: "tel-config",
+        name: "@tgsign/create",
         description: "Generate a tel TypeScript task configuration (tasks.ts)",
-        template: "./generators/tel-config",
+        template: "./generators/template",
       },
     ],
   },
@@ -14,7 +14,7 @@ export default defineConfig({
     "*": "vp check --fix",
   },
   fmt: {
-    ignorePatterns: ["prek.toml", "renovate.json"],
+    ignorePatterns: ["prek.toml", "renovate.json", "index.js", "index.d.ts"],
   },
   lint: {
     jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],

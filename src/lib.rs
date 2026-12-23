@@ -6,21 +6,19 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use grammers_client::SignInError;
 use grammers_client::client::{LoginToken, PasswordToken};
-use grammers_client::message::{InputMessage, Message};
+use grammers_client::message::Message;
 use grammers_client::session::types::PeerRef;
-use grammers_client::tl;
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use tokio::sync::Mutex;
 
 use crate::db::{Db, SessionData};
 use crate::telegram::click::{
-    self, ClickOutcome, DEFAULT_CLICK_WAIT, InlineCandidate, extract_inline_buttons,
+    ClickOutcome, DEFAULT_CLICK_WAIT, InlineCandidate, extract_inline_buttons,
 };
-use crate::telegram::webview::{self, WebViewLaunch, WebViewOptions};
-use crate::telegram::{DICE_EMOTICONS, TelegramConnection};
+use crate::telegram::webview::{WebViewLaunch, WebViewOptions};
+use crate::telegram::{AuthOutcome, DICE_EMOTICONS, TelegramConnection};
 
 fn to_napi_err(err: impl std::fmt::Display) -> Error {
     Error::from_reason(format!("{err:#}"))
@@ -254,11 +252,7 @@ impl NativeTelegramClient {
 
     #[napi]
     pub async fn is_authorized(&self) -> Result<bool> {
-        self.connection
-            .client
-            .is_authorized()
-            .await
-            .map_err(to_napi_err)
+        self.connection.is_authorized().await.map_err(to_napi_err)
     }
 
     #[napi]
@@ -267,13 +261,11 @@ impl NativeTelegramClient {
         chat_id: Option<String>,
         chat_name: Option<String>,
     ) -> Result<NativeChat> {
-        let peer = telegram::resolve_peer(
-            &self.connection.client,
-            chat_id.as_deref(),
-            chat_name.as_deref(),
-        )
-        .await
-        .map_err(to_napi_err)?;
+        let peer = self
+            .connection
+            .resolve_peer(chat_id.as_deref(), chat_name.as_deref())
+            .await
+            .map_err(to_napi_err)?;
 
         Ok(NativeChat {
             connection: Arc::clone(&self.connection),
@@ -289,7 +281,8 @@ impl NativeTelegramClient {
         options: Option<JsWebViewOptions>,
     ) -> Result<WebViewResult> {
         let opts: WebViewOptions = options.into();
-        webview::open_miniapp(&self.connection.client, &url, &opts)
+        self.connection
+            .open_mini_app(&url, &opts)
             .await
             .map(Into::into)
             .map_err(to_napi_err)
@@ -302,7 +295,8 @@ impl NativeTelegramClient {
         options: Option<JsWebViewOptions>,
     ) -> Result<String> {
         let opts: WebViewOptions = options.into();
-        webview::resolve_url_if_miniapp(&self.connection.client, &url, &opts)
+        self.connection
+            .resolve_mini_app(&url, &opts)
             .await
             .map_err(to_napi_err)
     }
@@ -311,8 +305,7 @@ impl NativeTelegramClient {
     pub async fn request_login_code(&self, phone: String) -> Result<NativeLoginToken> {
         let token = self
             .connection
-            .client
-            .request_login_code(&phone, &telegram::api_hash())
+            .request_login_code(&phone)
             .await
             .map_err(to_napi_err)?;
         Ok(NativeLoginToken {
@@ -329,22 +322,26 @@ impl NativeTelegramClient {
             .take()
             .ok_or_else(|| Error::from_reason("login token has already been consumed"))?;
 
-        match self.connection.client.sign_in(&login_token, &code).await {
-            Ok(user) => Ok(SignInOutcome {
+        match self
+            .connection
+            .sign_in(&login_token, &code)
+            .await
+            .map_err(to_napi_err)?
+        {
+            AuthOutcome::SignedIn(user) => Ok(SignInOutcome {
                 status: "signed_in".to_string(),
                 user: Some(LoggedInUser {
-                    user_id: user.id().bare_id_unchecked(),
-                    name: user.full_name(),
+                    user_id: user.user_id,
+                    name: user.name,
                 }),
             }),
-            Err(SignInError::PasswordRequired(pw_token)) => {
+            AuthOutcome::PasswordRequired(pw_token) => {
                 *self.pending_password.lock().await = Some(pw_token);
                 Ok(SignInOutcome {
                     status: "password_required".to_string(),
                     user: None,
                 })
             }
-            Err(err) => Err(to_napi_err(err)),
         }
     }
 
@@ -359,14 +356,13 @@ impl NativeTelegramClient {
 
         let user = self
             .connection
-            .client
             .check_password(pw_token, password.trim())
             .await
             .map_err(to_napi_err)?;
 
         Ok(LoggedInUser {
-            user_id: user.id().bare_id_unchecked(),
-            name: user.full_name(),
+            user_id: user.user_id,
+            name: user.name,
         })
     }
 
@@ -401,8 +397,7 @@ impl NativeChat {
     pub async fn send_text(&self, text: String) -> Result<SentMessage> {
         let message = self
             .connection
-            .client
-            .send_message(self.peer, text.as_str())
+            .send_text(self.peer, text.as_str())
             .await
             .map_err(to_napi_err)?;
         let out = SentMessage {
@@ -423,13 +418,9 @@ impl NativeChat {
             )));
         }
 
-        let input = InputMessage::new().media(tl::types::InputMediaDice {
-            emoticon: emoticon.clone(),
-        });
         let message = self
             .connection
-            .client
-            .send_message(self.peer, input)
+            .send_dice(self.peer, &emoticon)
             .await
             .map_err(to_napi_err)?;
         let id = message.id();
@@ -450,16 +441,11 @@ impl NativeChat {
             .map(|ms| Duration::from_millis(u64::from(ms)))
             .unwrap_or(DEFAULT_CLICK_WAIT);
         let previous = self.state.lock().await.last_message.clone();
-        let outcome = click::click_by_key(
-            &self.connection,
-            self.peer,
-            previous.as_ref(),
-            &key,
-            wait,
-            &webview_opts,
-        )
-        .await
-        .map_err(to_napi_err)?;
+        let outcome = self
+            .connection
+            .click_by_key(self.peer, previous.as_ref(), &key, wait, &webview_opts)
+            .await
+            .map_err(to_napi_err)?;
         Ok(outcome.into())
     }
 
@@ -479,15 +465,11 @@ impl NativeChat {
             .filter(|k| !k.trim().is_empty());
 
         let previous = self.state.lock().await.last_message.clone();
-        let messages = click::inline_keyboard_messages(
-            &self.connection,
-            self.peer,
-            previous.as_ref(),
-            key,
-            wait,
-        )
-        .await
-        .map_err(to_napi_err)?;
+        let messages = self
+            .connection
+            .wait_inline_keyboards(self.peer, previous.as_ref(), key, wait)
+            .await
+            .map_err(to_napi_err)?;
 
         let message = messages[0].clone();
         let candidates = extract_inline_buttons(message.reply_markup().as_ref());
@@ -544,15 +526,11 @@ impl NativeChat {
         };
 
         let webview_opts: WebViewOptions = options.and_then(|o| o.web_view).into();
-        let outcome = click::click_target(
-            &self.connection.client,
-            self.peer,
-            &message,
-            &target,
-            &webview_opts,
-        )
-        .await
-        .map_err(to_napi_err)?;
+        let outcome = self
+            .connection
+            .click_target(self.peer, &message, &target, &webview_opts)
+            .await
+            .map_err(to_napi_err)?;
         Ok(outcome.into())
     }
 
@@ -566,12 +544,8 @@ impl NativeChat {
             Some(o) => o.into_webview_options(),
             None => (None, WebViewOptions::default()),
         };
-        let bot =
-            webview::resolve_chat_bot(&self.connection.client, self.peer, bot_username.as_deref())
-                .await
-                .map_err(to_napi_err)?;
-
-        webview::request_web_view(&self.connection.client, self.peer, bot, url, &opts)
+        self.connection
+            .request_chat_web_view(self.peer, bot_username.as_deref(), url, &opts)
             .await
             .map(Into::into)
             .map_err(to_napi_err)
@@ -584,7 +558,8 @@ impl NativeChat {
         options: Option<JsWebViewOptions>,
     ) -> Result<WebViewResult> {
         let opts: WebViewOptions = options.into();
-        webview::open_miniapp(&self.connection.client, &url, &opts)
+        self.connection
+            .open_mini_app(&url, &opts)
             .await
             .map(Into::into)
             .map_err(to_napi_err)
@@ -597,7 +572,8 @@ impl NativeChat {
         options: Option<JsWebViewOptions>,
     ) -> Result<String> {
         let opts: WebViewOptions = options.into();
-        webview::resolve_url_if_miniapp(&self.connection.client, &url, &opts)
+        self.connection
+            .resolve_mini_app(&url, &opts)
             .await
             .map_err(to_napi_err)
     }
@@ -616,12 +592,8 @@ impl NativeChat {
             Some(o) => (o.bot, o.silent.unwrap_or(false)),
             None => (None, false),
         };
-        let bot =
-            webview::resolve_chat_bot(&self.connection.client, self.peer, bot_username.as_deref())
-                .await
-                .map_err(to_napi_err)?;
-
-        webview::prolong_web_view(&self.connection.client, self.peer, bot, parsed_id, silent)
+        self.connection
+            .prolong_chat_web_view(self.peer, bot_username.as_deref(), parsed_id, silent)
             .await
             .map_err(to_napi_err)
     }
@@ -634,12 +606,8 @@ impl NativeChat {
         options: Option<WebViewBotOptions>,
     ) -> Result<()> {
         let bot_username = options.and_then(|o| o.bot);
-        let bot =
-            webview::resolve_chat_bot(&self.connection.client, self.peer, bot_username.as_deref())
-                .await
-                .map_err(to_napi_err)?;
-
-        webview::send_web_view_data(&self.connection.client, bot, button_text, data)
+        self.connection
+            .send_chat_web_view_data(self.peer, bot_username.as_deref(), button_text, data)
             .await
             .map_err(to_napi_err)
     }
@@ -652,19 +620,15 @@ impl NativeChat {
         options: Option<WebViewBotOptions>,
     ) -> Result<String> {
         let bot_username = options.and_then(|o| o.bot);
-        let bot =
-            webview::resolve_chat_bot(&self.connection.client, self.peer, bot_username.as_deref())
-                .await
-                .map_err(to_napi_err)?;
-
-        webview::invoke_web_view_custom_method(
-            &self.connection.client,
-            bot,
-            custom_method,
-            params_json,
-        )
-        .await
-        .map_err(to_napi_err)
+        self.connection
+            .invoke_chat_web_view_custom_method(
+                self.peer,
+                bot_username.as_deref(),
+                custom_method,
+                params_json,
+            )
+            .await
+            .map_err(to_napi_err)
     }
 }
 

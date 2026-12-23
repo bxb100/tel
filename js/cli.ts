@@ -2,13 +2,13 @@
 import { parseArgs } from "node:util";
 import { loadConfig, loginCommand, logoutCommand, runConfig } from "./runner.ts";
 
-const HELP = `tel - A Telegram MTProto API CLI (Bun runtime + Rust napi-rs host)
+const HELP = `tgsign - A Telegram MTProto API CLI (Bun runtime + Rust napi-rs host)
 
 Usage:
-  tel login
-  tel logout
-  tel config --validate [tasks.ts]
-  tel run [--config tasks.ts] [--user <id>] [--session-path <path>] [--task <name>]
+  tgsign login
+  tgsign logout
+  tgsign config --validate [tasks.ts]
+  tgsign run [--config tasks.ts] [--user <id>] [--session-path <path>] [--task <name>]
 
 Options:
   -h, --help      Show help
@@ -44,7 +44,7 @@ async function main(): Promise<void> {
       });
 
       if (values.help) {
-        console.log("Usage: tel config --validate [tasks.ts]");
+        console.log("Usage: tgsign config --validate [tasks.ts]");
         return;
       }
 
@@ -72,9 +72,7 @@ async function main(): Promise<void> {
       });
 
       if (values.help) {
-        console.log(
-          "Usage: tel run [--config tasks.ts] [--user <id>] [--session-path <path>] [--task <name>]",
-        );
+        console.log("Usage: tgsign run [--config tasks.ts] [--user <id>] [--session-path <path>] [--task <name>]");
         return;
       }
 
@@ -95,7 +93,7 @@ async function main(): Promise<void> {
     }
 
     default:
-      throw new Error(`unknown command \`${command}\`. Run \`tel --help\` for usage.`);
+      throw new Error(`unknown command \`${command}\`. Run \`tgsign --help\` for usage.`);
   }
 }
 

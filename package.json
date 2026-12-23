@@ -1,35 +1,93 @@
 {
-  "name": "tel",
+  "name": "tgsign",
   "version": "0.1.0",
   "description": "Telegram MTProto CLI powered by Bun runtime and Rust napi-rs host",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bxb100/tel.git"
+  },
   "bin": {
-    "tel": "./js/cli.ts"
+    "tgsign": "./js/cli.ts"
   },
   "workspaces": [
     "generators/*"
   ],
+  "files": [
+    "js",
+    "index.js",
+    "index.d.ts"
+  ],
   "type": "module",
+  "types": "./js/index.ts",
   "exports": {
-    ".": "./js/index.ts",
-    "./host": "./js/host.ts",
-    "./browserless": "./js/plugins/browserless.ts",
-    "./jev": "./js/plugins/jev.ts",
-    "./llm": "./js/plugins/llm.ts",
-    "./webview": "./js/plugins/webview.ts"
+    ".": {
+      "types": "./js/index.ts",
+      "default": "./js/index.ts"
+    },
+    "./host": {
+      "types": "./js/host.ts",
+      "default": "./js/host.ts"
+    },
+    "./browserless": {
+      "types": "./js/plugins/browserless.ts",
+      "default": "./js/plugins/browserless.ts"
+    },
+    "./jev": {
+      "types": "./js/plugins/jev.ts",
+      "default": "./js/plugins/jev.ts"
+    },
+    "./llm": {
+      "types": "./js/plugins/llm.ts",
+      "default": "./js/plugins/llm.ts"
+    },
+    "./webview": {
+      "types": "./js/plugins/webview.ts",
+      "default": "./js/plugins/webview.ts"
+    },
+    "./binding": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "build:native": "cargo build --release --locked && bun run js/copy-native.ts release",
-    "build:native:debug": "cargo build && bun run js/copy-native.ts debug",
+    "build": "napi build --platform --release",
+    "build:debug": "napi build --platform",
+    "build:native": "napi build --platform --release",
+    "build:native:debug": "napi build --platform",
+    "artifacts": "napi artifacts",
+    "build:generator": "bun run --cwd generators/template build",
     "test": "bun test",
     "validate": "for f in doc/examples/*.ts; do bun \"$f\" --validate; done",
-    "prepare": "vp config"
+    "prepublishOnly": "napi prepublish -t npm --no-gh-release",
+    "prepare": "node -e \"const fs=require('node:fs'),cp=require('node:child_process');if(fs.existsSync('.git')&&fs.existsSync('node_modules/.bin/vp')){cp.execSync('vp config && bun run --cwd generators/template build',{stdio:'inherit'})}\""
   },
   "devDependencies": {
+    "@napi-rs/cli": "^3.13.0",
     "@types/bun": "^1.5.0",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001",
     "vite-plus": "1.11.1"
   },
   "overrides": {
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001"
+  },
+  "napi": {
+    "binaryName": "tel",
+    "npmClient": "npm",
+    "packageName": "@tgsign/lib",
+    "targets": [
+      "x86_64-apple-darwin",
+      "x86_64-pc-windows-msvc",
+      "x86_64-unknown-linux-gnu",
+      "x86_64-unknown-linux-musl",
+      "aarch64-apple-darwin",
+      "aarch64-pc-windows-msvc",
+      "aarch64-unknown-linux-gnu",
+      "aarch64-unknown-linux-musl"
+    ]
   }
 }

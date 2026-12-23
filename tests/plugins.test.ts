@@ -12,10 +12,7 @@ import {
 
 describe("tel/browserless plugin", () => {
   test("appends token without clobbering existing query params", () => {
-    const built = appendToken(
-      "https://production-sfo.browserless.io/stealth/bql?humanlike=true",
-      "tok &1",
-    );
+    const built = appendToken("https://production-sfo.browserless.io/stealth/bql?humanlike=true", "tok &1");
     const parsed = new URL(built);
     expect(parsed.searchParams.get("humanlike")).toBe("true");
     expect(parsed.searchParams.get("token")).toBe("tok &1");
@@ -234,18 +231,20 @@ describe("tel/webview plugin", () => {
     expect(parsed.platform).toBe("android");
     expect(parsed.themeParams).toEqual({ bg_color: "#ffffff" });
 
-    expect(() => parseWebAppUrl({ kind: "answer", value: "ok" })).toThrow(
-      /expected a WebView or URL result/,
-    );
+    expect(() => parseWebAppUrl({ kind: "answer", value: "ok" })).toThrow(/expected a WebView or URL result/);
   });
 
   test("Mode 1: createWebAppClient sends authenticated API requests directly", async () => {
     let seenAuth = "";
     let seenPath = "";
+    let seenOrigin = "";
+    let seenReferer = "";
     const server = Bun.serve({
       port: 0,
       fetch(req) {
         seenAuth = req.headers.get("authorization") ?? "";
+        seenOrigin = req.headers.get("origin") ?? "";
+        seenReferer = req.headers.get("referer") ?? "";
         seenPath = new URL(req.url).pathname;
         return Response.json({ checkedIn: true, points: 50 });
       },
@@ -263,8 +262,131 @@ describe("tel/webview plugin", () => {
       expect(res).toEqual({ checkedIn: true, points: 50 });
       expect(seenPath).toBe("/api/checkin");
       expect(seenAuth).toBe(`tma ${sampleInitData}`);
+      expect(seenOrigin).toBe(`http://127.0.0.1:${server.port}`);
+      expect(seenReferer).toBe(`http://127.0.0.1:${server.port}/app`);
     } finally {
       await server.stop(true);
+    }
+  });
+
+  test("Mode 1: createWebAppClient persists same-origin cookies and supports json body", async () => {
+    const requests: Array<{
+      path: string;
+      origin: string | null;
+      referer: string | null;
+      auth: string | null;
+      cookie: string | null;
+      contentType: string | null;
+      body: string;
+    }> = [];
+
+    const appServer = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const path = new URL(req.url).pathname;
+        const body = await req.text();
+        requests.push({
+          path,
+          origin: req.headers.get("origin"),
+          referer: req.headers.get("referer"),
+          auth: req.headers.get("authorization"),
+          cookie: req.headers.get("cookie"),
+          contentType: req.headers.get("content-type"),
+          body,
+        });
+
+        if (path === "/api/auth/telegram") {
+          return Response.json(
+            { ok: true },
+            {
+              headers: {
+                "Set-Cookie": "sid=session_1; Path=/; HttpOnly",
+              },
+            },
+          );
+        }
+        if (path === "/api/auth/logout") {
+          return new Response(null, {
+            status: 204,
+            headers: {
+              "Set-Cookie": "sid=; Max-Age=0; Path=/",
+            },
+          });
+        }
+        return Response.json({ ok: true });
+      },
+    });
+
+    let crossOriginCookie: string | null = null;
+    let crossOriginAuth: string | null = null;
+    let crossOriginHeader: string | null = null;
+    let crossOriginReferer: string | null = null;
+    const otherServer = Bun.serve({
+      port: 0,
+      fetch(req) {
+        crossOriginCookie = req.headers.get("cookie");
+        crossOriginAuth = req.headers.get("authorization");
+        crossOriginHeader = req.headers.get("origin");
+        crossOriginReferer = req.headers.get("referer");
+        return Response.json({ ok: true });
+      },
+    });
+
+    try {
+      const signed = `http://127.0.0.1:${appServer.port}/miniapp#tgWebAppData=${encodeURIComponent(sampleInitData)}`;
+      const api = createWebAppClient(signed, { authHeader: "" });
+
+      await api.json("/api/auth/telegram", {
+        method: "POST",
+        json: { initData: api.initData },
+      });
+
+      await api.json("/api/user/checkin", {
+        method: "POST",
+        json: {},
+      });
+
+      // Same-origin URLSearchParams body should keep its native Content-Type
+      const formRes = await api.json<{ ok: boolean }>("/api/user/form", {
+        method: "POST",
+        body: new URLSearchParams({ a: "1" }),
+      });
+      expect(formRes).toEqual({ ok: true });
+
+      const crossRes = await api.fetch(`http://127.0.0.1:${otherServer.port}/ping`);
+      expect(crossRes.ok).toBe(true);
+      expect(crossOriginCookie).toBeNull();
+      expect(crossOriginAuth).toBeNull();
+      expect(crossOriginHeader).toBeNull();
+      expect(crossOriginReferer).toBeNull();
+
+      // Default authHeader client must also NOT leak Authorization on cross-origin requests
+      const authApi = createWebAppClient(signed);
+      await authApi.fetch(`http://127.0.0.1:${otherServer.port}/ping-auth`);
+      expect(crossOriginAuth).toBeNull();
+      expect(crossOriginHeader).toBeNull();
+      expect(crossOriginReferer).toBeNull();
+
+      const logoutRes = await api.json<undefined>("/api/auth/logout", { method: "POST" });
+      expect(logoutRes).toBeUndefined();
+      await api.json("/api/user/checkin", { method: "POST", json: {} });
+
+      expect(requests[0]).toEqual({
+        path: "/api/auth/telegram",
+        origin: `http://127.0.0.1:${appServer.port}`,
+        referer: `http://127.0.0.1:${appServer.port}/miniapp`,
+        auth: null,
+        cookie: null,
+        contentType: "application/json",
+        body: JSON.stringify({ initData: sampleInitData }),
+      });
+      expect(requests[1]?.cookie).toBe("sid=session_1");
+      expect(requests[1]?.body).toBe("{}");
+      expect(requests[2]?.contentType).toContain("application/x-www-form-urlencoded");
+      expect(requests[4]?.cookie).toBeNull();
+    } finally {
+      await appServer.stop(true);
+      await otherServer.stop(true);
     }
   });
 
