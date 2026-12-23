@@ -190,7 +190,7 @@ jobs:
     permissions:
       id-token: write
       contents: write
-    environment: release
+    environment: oidc
 
     steps:
       - uses: actions/checkout@v7
