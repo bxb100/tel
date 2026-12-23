@@ -1,87 +1,134 @@
-This is a Telegram MTProto API CLI, which uses [grammers](https://codeberg.org/Lonami/grammers) as the client, using SQLite to store session data. The main purpose is to simulate a user interacting with Telegram.
+This is a Telegram MTProto API CLI and Bun library built on a **Bun runtime + Rust `napi-rs` host** architecture:
+
+- **Rust native addon (`napi-rs`, loaded via the generated `index.js`)**: owns Telegram MTProto ([grammers](https://codeberg.org/Lonami/grammers)) and SQLite session storage (`rusqlite`).
+- **Bun TypeScript library & CLI (`js/`)**: provides a self-running `run([...])` entrypoint (directly runnable via `bun tasks.ts` or bundled into a single `tasks.js` with `bun build`), plus built-in plugins (`tgsign/browserless`, `tgsign/jev`, `tgsign/llm`, `tgsign/webview`; `"tel"` / `"tel/*"` aliases are also supported in `@tgsign/create` projects, inside this repo, and under `tgsign run`).
 
 app_id: `9911045`
 api_hash: `45ae393448c97ddbd6c74d02b31ea024`
 
-## Commands
+## Configuration (`tasks.ts`) — Direct Run & Bundle
 
-### Login
+Write `tasks.ts` with `await run([...])` from `"tgsign"` (or `"tel"` in `@tgsign/create` projects):
 
-Log in and then store the necessary data, e.g., session file path, user_id, name, etc.
+```ts
+import { run } from "tgsign";
+import { createWebAppClient, openWebAppInBrowserless } from "tgsign/webview";
 
-### Logout
+await run([
+    {
+        name: "web_checkin",
+        chat_id: "123456789", // optional if chat_name is set
+        chat_name: "@some_bot", // fallback to resolveUsername when missing from dialogs
+        delay: 30, // optional random startup delay in seconds (1..=delay)
+        async run(tg, host) {
+            await tg.sendText("/checkin");
+            const btn = await tg.click("签到");
 
-Log out and then remove stored data
+            // Mode 1: Direct backend API auth using `#tgWebAppData` (no browser)
+            const api = createWebAppClient(btn);
+            await api.json("/api/checkin", { method: "POST" });
 
-### Gen
-
-#### Task
-
-Tasks are multiple; when this subcommand is called, the CLI should prompt the user for task details and save them to a TOML file. Multiple configurations should prompt the user to continue or not.
-
-Tasks have multiple actions; actions can be `text`, `dice`, `click`, `llm`, or `browserless`. The program runs in the configuration order.
-
-```
-[[task]]
-name = "task_name"
-chat_id = ""
-chat_name = "optional, fallback to `resolveUsername` when `get_dialogs` missing this chat_id"
-cron = "optional, trigger by cron expression"
-delay = 30
-
-actions = [
-   { text = { text = "" } },
-   { dice = { dice = "name str, cli prompt with emoji like: DICE= '🎲' BASKETBALL= '🏀' , DARTS= '🎯'" } },
-   { click = { key = "the key to click, prefix match on inline keyboard buttons", jev = false } },
-   # When jev = true, message text is sent as state to System One API with inline buttons as choice options.
-   # `choice` optionally specifies the JSON path to the choice in the API response (defaults to "/answers/choice/choice").
-   { click = { jev = true, choice = "/answers/choice/choice" } },
-   { llm = { prompt = "user custom prompt, and the LLM(openai compatible api) call tool: task_action(action_type, options)" } },
-   { browserless = { token = "browserless token", query = "BQL(GraphQL) query or mutation", operation_name = "optional", url = "optional, defaults to https://production-sfo.browserless.io/stealth/bql" } },
-]
+            // Mode 2: Dynamic webpage via Browserless (auto MiniApp resolve + queryId keep-alive)
+            await openWebAppInBrowserless(btn, {
+                tg,
+                token: host.env("BROWSERLESS_TOKEN"),
+                operationName: "Go",
+                query: "mutation Go($url: String!) { goto(url: $url) { status } }",
+            });
+        },
+    },
+]);
 ```
 
-Global `[jev]` config can also be set at the root of the configuration file. It applies to clicks without `key`; set `jev = true` on a click with `key` to treat the key as instructions.
+Run or bundle directly with Bun (no external runner CLI needed):
 
-JSON paths in `mapper` and `choice` accept both dotted paths (`data.text.text`, `ctx.0.data.items[0]`) and JSON Pointer paths (`/data/text/text`).
+```bash
+# Validate tasks without connecting to Telegram
+bun tasks.ts --validate
 
-`click` on a URL-type inline button returns the button's URL; a following `browserless` action picks it up as `variables.url`.
+# Run directly
+bun tasks.ts --session-path session.sqlite --task web_checkin
 
-#### Browserless
+# Bundle the tasks file (SDK + plugins + JS deps) into a single tasks.js
+bun build tasks.ts --target=bun --outfile dist/tasks.js
 
-The `browserless` action runs a browser automation script through a [Browserless](https://browserless.io) BQL (GraphQL) endpoint. It configures `token`, `query`, and optionally `operation_name` and `url`.
-
-The program issues the request like:
-
-```
-curl --request POST \
-  --url 'https://production-sfo.browserless.io/stealth/bql?token=${token}&proxy=residential&blockConsentModals=true' \
-  --header 'Content-Type: application/json' \
-  --data '{"query":"...","variables": {"url": "..."},"operationName":"..."}'
+# Run the bundle from inside the installed project; the native addon resolves
+# from `@tgsign/lib-<platform-arch-abi>` via normal node_modules resolution
+bun dist/tasks.js --session-path session.sqlite
 ```
 
-`variables.url` is only included when the preceding `click` action opened a URL-type inline button; otherwise the request omits `variables`.
+## CLI Commands (Optional)
 
-Example:
+Run via `tgsign` (installed from npm) or `bun run js/cli.ts`:
 
+- `tgsign login` — Log in interactively and store session metadata (`session.db` + `.tel/sessions/*.sqlite`).
+- `tgsign logout` — Log out and remove stored session files and metadata.
+- `tgsign config --validate [tasks.ts]` (`-v`) — Validate either self-running `await run([...])` or `export default` task files.
+- `tgsign run [--config tasks.ts] [--user <id>] [--session-path <path>] [--task <name>]` — Run unbundled task files via `Bun.build` loader.
+
+### Host APIs (Rust `napi-rs` -> `tg`)
+
+- `tg.sendText(text)` -> `Promise<{ id, text }>`
+- `tg.sendDice(emoticon = "🎲")` -> `Promise<{ id, emoticon }>`
+- `tg.click(key, { timeoutMs?, webView? }?)` -> `Promise<{ kind: "answer" | "url" | "webview", value, queryId?, fullsize?, fullscreen? }>`
+- `tg.waitInlineKeyboard({ timeoutMs?, key? }?)` -> `Promise<{ messageId, text, buttons: [{ index, text, kind, url? }] }>`
+- `tg.clickButton(messageId, index, { webView? }?)` -> `Promise<ClickResult>`
+- `tg.requestWebView(url?, options?)` -> `Promise<WebViewResult>` (`messages.requestWebView`)
+- `tg.openMiniApp(url, options?)` -> `Promise<WebViewResult>` (`messages.requestAppWebView`)
+- `tg.resolveMiniApp(url, options?)` -> `Promise<string>` (returns signed URL if MiniApp link, else unchanged)
+- `tg.prolongWebView(queryId, { bot?, silent? }?)` -> `Promise<boolean>` (`messages.prolongWebView`)
+- `tg.sendWebViewData(buttonText, data, { bot? }?)` -> `Promise<void>` (`messages.sendWebViewData`)
+- `tg.invokeWebViewCustomMethod(method, paramsJson, { bot? }?)` -> `Promise<string>` (`bots.invokeWebViewCustomMethod`)
+
+### Built-in Modules
+
+- `tgsign` (alias `tel`): `run`, `runTasks`, `defineTasks`, `validateTasks`, `login`, `logout`, types, host helpers, and all built-in plugins
+- `tgsign/host`: `{ env, sleep, randomDelay, fetch, log }`
+- `tgsign/browserless`: `browserless(options)`
+- `tgsign/jev`: `jevClick(tg, options)`
+- `tgsign/llm`: `llmAction(tg, promptOrOptions)`
+- `tgsign/webview`: `parseWebAppUrl`, `createWebAppClient`, `openWebAppInBrowserless`, `withWebViewKeepAlive`, `WEBVIEW_BRIDGE_INIT_SCRIPT`
+
+## Code Generator (`vp create @tgsign`)
+
+A Vite+ Bingo code generator lives in `generators/template/` (published to npm as `@tgsign/create` and registered in `vite.config.ts` under `create.templates`) for scaffolding self-running `tasks.ts` configs from presets (`basic`, `browserless`, `webview-api`, `jev`, `llm`):
+
+```bash
+# Interactive (local repo or npm @tgsign/create)
+vp create @tgsign
+
+# Non-interactive (pass generator options including --directory after --)
+vp create @tgsign --no-interactive -- \
+  --directory ../my-config \
+  --name daily_checkin \
+  --preset browserless \
+  --chat-name @example_bot
 ```
-[[task]]
-name = "web_checkin"
-chat_id = ""
-chat_name = "@some_bot"
-actions = [
-   { text = { text = "/checkin" } },
-   { click = { key = "签到" } },
-   { browserless = { token = "TOKEN", query = "mutation zpr($url: String!) { goto(url: $url) { status } }", operation_name = "zpr" } },
-]
+
+## Packages & Releases
+
+- `tgsign`: main SDK & CLI package on npm (`optionalDependencies` install `@tgsign/lib-<platform-arch-abi>` automatically)
+- `@tgsign/lib-*`: prebuilt NAPI-RS native addons published across 8 targets (`darwin`, `linux` gnu/musl, `windows` x64/arm64)
+- `@tgsign/create`: published Bingo generator (`vp create @tgsign` / `bun create @tgsign`)
+
+## Examples
+
+Feature-focused self-running examples live in `doc/examples/`:
+
+- `doc/examples/basic.ts`: `sendText`, `sendDice`, `click`, `delay`
+- `doc/examples/browserless.ts`: Inline WebView / MiniApp + Browserless session reuse (`reconnect`) & `queryId` keep-alive
+- `doc/examples/webview-api.ts`: Direct WebApp backend API auth via `#tgWebAppData` (`createWebAppClient`)
+- `doc/examples/jev.ts`: System One / JEV smart inline button selection (`jevClick`)
+- `doc/examples/llm.ts`: OpenAI-compatible LLM tool calling (`llmAction`)
+
+## GitHub Actions Usage
+
+The native addon is installed as the `@tgsign/lib-<platform-arch-abi>` optional dependency and resolved through `node_modules`. Install the package in your project, then run the tasks file directly:
+
+```yaml
+- uses: oven-sh/setup-bun@v2
+- run: bun install
+- run: bun tasks.ts --session-path session.sqlite
 ```
 
-### Config
-
-- `--validate` (`-v`): Validate configuration file syntax, tasks, cron expressions, and action templates without executing. Defaults to `tasks.toml`.
-
-### Run
-
-- user: `optional`, stored login user's id. If not provided, and session_path is not provided as well, it will use the first stored login data; fails when there are multiple logged-in users.
-- session_path: `optional`, path to an existing grammers SQLite session file. If not logged in through `tel login`, provide it with `--session-path`.
-- task: `optional`, if not provided, run all tasks.
+A lone `tasks.js` plus a raw `.node` file in an isolated directory is no longer supported; the bundle must run where `@tgsign/lib-<abi>` is installed.

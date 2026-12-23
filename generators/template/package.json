@@ -1,0 +1,38 @@
+{
+  "name": "@tgsign/create",
+  "version": "0.1.0",
+  "description": "Generate a tel TypeScript task configuration (tasks.ts) from feature presets.",
+  "keywords": [
+    "vite-plus-generator"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bxb100/tel.git",
+    "directory": "generators/template"
+  },
+  "bin": {
+    "create": "dist/index.mjs"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "type": "module",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "build": "vp pack bin/index.ts --format esm --out-dir dist",
+    "prepublishOnly": "vp pack bin/index.ts --format esm --out-dir dist",
+    "dev": "node bin/index.ts"
+  },
+  "dependencies": {
+    "bingo": "^0.17.0",
+    "zod": "^4.4.3"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  }
+}

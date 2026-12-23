@@ -1,7 +1,16 @@
 /target
+/native
+/node_modules
+/npm
+/artifacts
+/*.node
+/generators/template/dist
 .tel/
 session.db
 session
+tasks.ts
+tasks.js
 tasks.toml
+/tasks
 .env
 .alma-snapshots
