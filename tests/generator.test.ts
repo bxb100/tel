@@ -296,6 +296,7 @@ describe("generator template", () => {
 
     const npmOutDir = join(tmpdir(), `tel-gen-dist-npm-${Date.now()}-${Math.random().toString(16).slice(2)}`);
     const localOutDir = join(tmpdir(), `tel-gen-dist-local-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    const posOutDir = join(tmpdir(), `tel-gen-dist-pos-${Date.now()}-${Math.random().toString(16).slice(2)}`);
     try {
       const npmProc = Bun.spawnSync(
         [
@@ -354,9 +355,34 @@ describe("generator template", () => {
         dependencies: Record<string, string>;
       };
       expect(localPkg.dependencies.tel).toStartWith("file:");
+
+      const posProc = Bun.spawnSync(
+        [
+          "node",
+          distBin,
+          posOutDir,
+          "--name",
+          "pos_checkin",
+          "--preset",
+          "basic",
+          "--tel-source",
+          "npm",
+          "--skip-requests",
+          "--skip-scripts",
+        ],
+        {
+          env: { ...process.env, VP_CREATE_INTERACTIVE: "0" },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      expect(posProc.exitCode).toBe(0);
+      expect(existsSync(join(posOutDir, "package.json"))).toBe(true);
+      expect(existsSync(join(posOutDir, "tasks.ts"))).toBe(true);
     } finally {
       rmSync(npmOutDir, { recursive: true, force: true });
       rmSync(localOutDir, { recursive: true, force: true });
+      rmSync(posOutDir, { recursive: true, force: true });
     }
   });
 });

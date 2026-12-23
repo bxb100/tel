@@ -8,7 +8,7 @@
     "url": "git+https://github.com/bxb100/tel.git"
   },
   "bin": {
-    "tgsign": "./js/cli.ts"
+    "tgsign": "js/cli.ts"
   },
   "workspaces": [
     "generators/*"

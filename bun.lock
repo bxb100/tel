@@ -11,10 +11,12 @@
         "vite-plus": "1.11.1",
       },
     },
-    "generators/tel-config": {
+    "generators/template": {
       "name": "@tgsign/create",
       "version": "0.1.0",
-      "bin": "./dist/index.mjs",
+      "bin": {
+        "create": "dist/index.mjs",
+      },
       "dependencies": {
         "bingo": "^0.17.0",
         "zod": "^4.4.3",
@@ -331,7 +333,7 @@
 
     "@testing-library/user-event": ["@testing-library/user-event@14.6.15", "", { "peerDependencies": { "@testing-library/dom": ">=7.21.4" } }, "sha512-f4UV7aw+F+5JjUPQ+sGeNmh6DH5N0Op2RpGkNfkJszC/sWLOIwCNaicdzR0xz5cb1GXbQwz/cWPm8XBmALkcHQ=="],
 
-    "@tgsign/create": ["@tgsign/create@workspace:generators/tel-config"],
+    "@tgsign/create": ["@tgsign/create@workspace:generators/template"],
 
     "@tsrs/darwin-arm64": ["@tsrs/darwin-arm64@7.1.0-rc.5", "", { "os": "darwin", "cpu": "arm64" }, "sha512-aQ3DaVQvjWqUvCOdnGQyn5bQyu5PqWWHp5jQUEpyy6u1CtZE5omlc9a9V+1HKTdA6B/mAyAKsMMFAT3LOvdWOA=="],
 

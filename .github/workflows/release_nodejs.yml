@@ -172,11 +172,13 @@ jobs:
       - name: List packages
         shell: bash
         run: ls -R ./npm generators/template/dist
+      - name: Update npm
+        # Trusted publishing requires npm CLI version 11.5.1 or later.
+        run: npm install -g npm@12
       - name: Publish Dry Run
         shell: bash
         run: |
-          ./node_modules/.bin/napi prepublish -t npm --no-gh-release --dry-run
-          npm publish --access public --dry-run --ignore-scripts
+          npm publish --access public --dry-run
           (cd generators/template && npm publish --access public --dry-run)
 
   publish:
@@ -241,18 +243,26 @@ jobs:
 
       - name: Publish
         shell: bash
-        # No --provenance flag needed - it's automatic with trusted publishers
-        # https://docs.npmjs.com/trusted-publishers#automatic-provenance-generation
+        # Trusted publishing via GitHub Actions OIDC (automatic provenance generation):
+        # https://docs.npmjs.com/trusted-publishers
         run: |
-          if [[ -n "${NPM_TOKEN:-}" ]]; then
-            npm config set //registry.npmjs.org/:_authToken "${NPM_TOKEN}"
-          fi
+          set -euo pipefail
           version="$(node -p "require('./package.json').version")"
           if [[ "${version}" == *-* ]]; then
             export NPM_CONFIG_TAG=next
           fi
-          npm publish --access public
-          (cd generators/template && npm publish --access public)
+
+          if npm view "tgsign@${version}" version --registry https://registry.npmjs.org/ >/dev/null 2>&1; then
+            echo "tgsign@${version} already published, ensuring optional platform packages are published"
+            ./node_modules/.bin/napi prepublish -t npm --no-gh-release
+          else
+            npm publish --access public
+          fi
+
+          if npm view "@tgsign/create@${version}" version --registry https://registry.npmjs.org/ >/dev/null 2>&1; then
+            echo "@tgsign/create@${version} already published, skipping"
+          else
+            (cd generators/template && npm publish --access public)
+          fi
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}

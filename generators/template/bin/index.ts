@@ -95,6 +95,13 @@ function normalizeProcessArgv(): void {
       }
     }
   }
+
+  // Support positional target directory (e.g. `bun create @tgsign my-tasks`).
+  const firstArg = process.argv[2];
+  const hasDirectoryFlag = process.argv.slice(2).some((arg) => arg === "--directory" || arg.startsWith("--directory="));
+  if (firstArg && !firstArg.startsWith("-") && !hasDirectoryFlag) {
+    process.argv.splice(2, 1, "--directory", firstArg);
+  }
 }
 
 function normalizeTemplateArgs(values: Record<string, unknown>): Record<string, unknown> {

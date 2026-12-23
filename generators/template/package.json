@@ -11,7 +11,9 @@
     "url": "git+https://github.com/bxb100/tel.git",
     "directory": "generators/template"
   },
-  "bin": "./dist/index.mjs",
+  "bin": {
+    "create": "dist/index.mjs"
+  },
   "files": [
     "dist",
     "README.md"
