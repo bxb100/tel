@@ -19,7 +19,6 @@ on:
 
 env:
   DEBUG: napi:*
-  MACOSX_DEPLOYMENT_TARGET: "10.13"
 
 jobs:
   build:
@@ -57,11 +56,13 @@ jobs:
             target: aarch64-pc-windows-msvc
             build: ./node_modules/.bin/napi build --platform --release --target aarch64-pc-windows-msvc
           - os: macos
-            host: macos-latest
+            host: ubuntu-latest
+            macos-xcodebuild: true
             target: x86_64-apple-darwin
             build: ./node_modules/.bin/napi build --platform --release --target x86_64-apple-darwin
           - os: macos
-            host: macos-latest
+            host: ubuntu-latest
+            macos-xcodebuild: true
             target: aarch64-apple-darwin
             build: ./node_modules/.bin/napi build --platform --release --target aarch64-apple-darwin
     steps:
@@ -74,12 +75,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.settings.target }}
+      - name: Setup macOS cross-compilation toolchain
+        uses: owngoal-dev/xcodebuild-linux-action-arm64/actions/setup@73eb01e3deb20fc56510904eca9ccbc0e9b2fc35 # v1
+        if: ${{ matrix.settings.macos-xcodebuild }}
+        with:
+          accept-apple-sdk-license: "true"
+          deployment-target: "10.13"
       - uses: mlugg/setup-zig@v2
         if: ${{ matrix.settings.zig }}
         with:
           version: 0.14.0
       - name: Install cargo-zigbuild
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        uses: taiki-e/install-action@v2
         if: ${{ matrix.settings.zig }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
