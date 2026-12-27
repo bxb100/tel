@@ -76,7 +76,7 @@ jobs:
         with:
           targets: ${{ matrix.settings.target }}
       - name: Setup macOS cross-compilation toolchain
-        uses: owngoal-dev/xcodebuild-linux-action-arm64/actions/setup@73eb01e3deb20fc56510904eca9ccbc0e9b2fc35 # v1
+        uses: owngoal-dev/xcodebuild-linux-action-arm64/actions/setup@06cedbf79494d5093870bc0a1c5e0f9b0b9dceef # v1
         if: ${{ matrix.settings.macos-xcodebuild }}
         with:
           accept-apple-sdk-license: "true"
